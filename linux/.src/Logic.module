@@ -1,0 +1,2249 @@
+' Gambas module file
+' InfoFile — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under MIT and Apache-2.0; see LICENSE-MIT and
+' LICENSE-APACHE.
+' Logic.module - InfoFile core logic. GUI-free: files/fields/records
+' CRUD, validation, the safe calculated-field formula parser (no eval),
+' search by example, reports, CSV import/export and the fictional demo
+' seed. All database access goes through Data.module. The schema and
+' behaviour match the Windows (VB.NET) version; see infofile-SPEC.md.
+'
+' Records cross this API as Collection of field name -> String value
+' (plus "_id" -> Integer, and "_errors" -> Collection of field name ->
+' message when a calculated field could not be computed). Dates are
+' ISO YYYY-MM-DD, yesno is "1"/"0", number/money are plain decimals.
+' Functions that can fail set LastError and return -1 / "" / Null.
+
+Public LastError As String = ""
+Public Const FIELD_TYPES As String = "text,number,money,date,yesno,memo"
+
+' ------------------------------------------------------------ row access
+Public Function S(c As Collection, sKey As String) As String
+  If c = Null Then Return ""
+  If Not c.Exist(sKey) Then Return ""
+  If IsNull(c[sKey]) Then Return ""
+  Return CStr(c[sKey])
+End
+
+Public Function F(c As Collection, sKey As String) As Float
+  If c = Null Then Return 0
+  If Not c.Exist(sKey) Then Return 0
+  If IsNull(c[sKey]) Then Return 0
+  Return ParseNumberVal(CStr(c[sKey]))
+End
+
+Public Function IV(c As Collection, sKey As String) As Integer
+  Return CInt(F(c, sKey))
+End
+
+' Case-insensitive key lookup (Gambas Collections are case-sensitive,
+' field names are not).
+Public Function GetCI(c As Collection, sKey As String) As String
+  If c = Null Then Return ""
+  If c.Exist(sKey) Then Return S(c, sKey)
+  Dim sK As String
+  For Each sK In c.Keys
+    If Lower(sK) = Lower(sKey) Then Return S(c, sK)
+  Next
+  Return ""
+End
+
+Public Function HasCI(c As Collection, sKey As String) As Boolean
+  If c = Null Then Return False
+  If c.Exist(sKey) Then Return True
+  Dim sK As String
+  For Each sK In c.Keys
+    If Lower(sK) = Lower(sKey) Then Return True
+  Next
+  Return False
+End
+
+' -------------------------------------------------------------- formatting
+Public Function Money(f As Float) As String
+  If f < 0 Then Return "-$" & Format(-f, "0.00")
+  Return "$" & Format(f, "0.00")
+End
+
+' Plain decimal string for a number: "5", "19.99", "0.5" (no dust).
+Public Function NumStr(f As Float) As String
+  If f = Floor(f) And Abs(f) < 1000000000000000 Then Return Format(f, "0")
+  Dim s As String = Format(f, "0.##########")
+  Return Replace(s, ",", ".")
+End
+
+Public Function RoundHalfAway(f As Float, iPlaces As Integer) As Float
+  Dim fMul As Float = 10 ^ iPlaces
+  If f >= 0 Then Return Floor(f * fMul + 0.5) / fMul
+  Return -Floor(-f * fMul + 0.5) / fMul
+End
+
+Public Function Today() As String
+  Return Format(Now, "yyyy-mm-dd")
+End
+
+' Strict number check: optional sign, digits, one decimal point.
+' A leading "$" and thousands commas are accepted (money entry).
+' (Gambas ByRef parameters do not propagate, so check and value are
+' separate functions.)
+Public Function IsNumberStr(s As String) As Boolean
+  Dim t As String = Trim(s)
+  If Left(t, 1) = "$" Then t = Trim(Mid(t, 2))
+  t = Replace(t, ",", "")
+  If t = "" Then Return False
+  Dim i As Integer, iDigits As Integer = 0, iDots As Integer = 0
+  For i = 1 To Len(t)
+    Dim ch As String = Mid(t, i, 1)
+    If ch >= "0" And ch <= "9" Then
+      iDigits += 1
+    Else If ch = "." Then
+      iDots += 1
+      If iDots > 1 Then Return False
+    Else If (ch = "-" Or ch = "+") And i = 1 Then
+      ' sign, ok
+    Else
+      Return False
+    Endif
+  Next
+  Return iDigits > 0
+End
+
+' Numeric value of a string accepted by IsNumberStr (0 if not).
+Public Function ParseNumberVal(s As String) As Float
+  ' NB: Gambas Val() returns Null (not 0) on non-numeric text, and
+  ' And/Or do not short-circuit: never Val() unvalidated text.
+  If Not IsNumberStr(s) Then Return 0
+  Dim t As String = Trim(s)
+  If Left(t, 1) = "$" Then t = Trim(Mid(t, 2))
+  t = Replace(t, ",", "")
+  Return Val(t)
+End
+
+Public Function IsIsoDate(s As String) As Boolean
+  If Len(s) <> 10 Then Return False
+  If Mid(s, 5, 1) <> "-" Or Mid(s, 8, 1) <> "-" Then Return False
+  Dim sY As String = Left(s, 4), sM As String = Mid(s, 6, 2), sD As String = Right(s, 2)
+  Dim i As Integer
+  For i = 1 To 4
+    Dim ch As String = Mid(sY, i, 1)
+    If ch < "0" Or ch > "9" Then Return False
+  Next
+  For i = 1 To 2
+    Dim ch2 As String = Mid(sM, i, 1)
+    If ch2 < "0" Or ch2 > "9" Then Return False
+    Dim ch3 As String = Mid(sD, i, 1)
+    If ch3 < "0" Or ch3 > "9" Then Return False
+  Next
+  Dim iY As Integer = Val(sY), iM As Integer = Val(sM), iD As Integer = Val(sD)
+  If iM < 1 Or iM > 12 Or iD < 1 Then Return False
+  Dim aDays As Integer[] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  Dim iMax As Integer = aDays[iM - 1]
+  If iM = 2 And ((iY Mod 4 = 0 And iY Mod 100 <> 0) Or iY Mod 400 = 0) Then iMax = 29
+  Return iD <= iMax
+End
+
+' "1"/"yes"/"true"/"y"/"on" -> "1"; "0"/"no"/"false"/"n"/"off" -> "0";
+' anything else -> "" (invalid).
+Public Function ParseYesNo(s As String) As String
+  Select Lower(Trim(s))
+    Case "1", "yes", "true", "y", "on"
+      Return "1"
+    Case "0", "no", "false", "n", "off"
+      Return "0"
+    Case Else
+      Return ""
+  End Select
+End
+
+Public Function IsNumericType(sType As String) As Boolean
+  Return sType = "number" Or sType = "money"
+End
+
+Public Function IsCalculated(cField As Collection) As Boolean
+  Return Trim(S(cField, "formula")) <> ""
+End
+
+Public Function FieldLabel(cField As Collection) As String
+  Dim sLab As String = Trim(S(cField, "label"))
+  If sLab = "" Then sLab = S(cField, "name")
+  Return sLab
+End
+
+' Display form of a stored string value (money $x.xx, yesno Yes/No).
+Public Function DisplayValue(cField As Collection, sVal As String) As String
+  If Trim(sVal) = "" Then Return ""
+  Select S(cField, "type")
+    Case "money"
+      Return Money(ParseNumberVal(sVal))
+    Case "yesno"
+      Return If(sVal = "1", "Yes", "No")
+    Case "number"
+      Return NumStr(ParseNumberVal(sVal))
+    Case Else
+      Return sVal
+  End Select
+End
+
+' ------------------------------------------------------------------ files
+Public Function ListFiles() As Variant[]
+  Return Data.Rows("SELECT id, name, table_name, created FROM _files ORDER BY name COLLATE NOCASE")
+End
+
+Public Function GetFile(iFile As Integer) As Collection
+  Return Data.OneRow("SELECT id, name, table_name, created FROM _files WHERE id=" & Data.I(iFile))
+End
+
+Public Function FileByName(sName As String) As Collection
+  Return Data.OneRow("SELECT id, name, table_name, created FROM _files WHERE name=" &
+                     Data.Q(sName) & " COLLATE NOCASE")
+End
+
+' Create a file (a table of records). Returns the new id or -1.
+Public Function CreateFile(sName As String) As Integer
+  LastError = ""
+  sName = Trim(sName)
+  If sName = "" Then
+    LastError = "Please give the file a name."
+    Return -1
+  Endif
+  If FileByName(sName) <> Null Then
+    LastError = "There is already a file named '" & sName & "'."
+    Return -1
+  Endif
+  Data.Exec("INSERT INTO _files (name, table_name, created) VALUES (" &
+            Data.Q(sName) & ", '', " & Data.Q(Today()) & ")")
+  Dim iId As Integer = Data.LastId()
+  Dim sTable As String = "f_" & Str(iId)
+  Data.Exec("UPDATE _files SET table_name=" & Data.Q(sTable) & " WHERE id=" & Data.I(iId))
+  Data.Exec("CREATE TABLE IF NOT EXISTS " & Data.QI(sTable) & " (id INTEGER PRIMARY KEY)")
+  Return iId
+Catch
+  LastError = "Could not create file: " & Error.Text
+  Return -1
+End
+
+' Delete a file, its fields, searches, reports and all its records.
+' Returns "" or an error message.
+Public Function DeleteFile(iFile As Integer) As String
+  Dim c As Collection = GetFile(iFile)
+  If c = Null Then Return "That file no longer exists."
+  Data.Exec("DROP TABLE IF EXISTS " & Data.QI(S(c, "table_name")))
+  Data.Exec("DELETE FROM _fields WHERE file_id=" & Data.I(iFile))
+  Data.Exec("DELETE FROM _searches WHERE file_id=" & Data.I(iFile))
+  Data.Exec("DELETE FROM _reports WHERE file_id=" & Data.I(iFile))
+  Data.Exec("DELETE FROM _files WHERE id=" & Data.I(iFile))
+  Return ""
+Catch
+  Return "Could not delete file: " & Error.Text
+End
+
+Public Function TableName(iFile As Integer) As String
+  Dim c As Collection = GetFile(iFile)
+  If c = Null Then Return ""
+  Return S(c, "table_name")
+End
+
+' ----------------------------------------------------------------- fields
+Private Function NormalizeField(c As Collection) As Collection
+  Dim o As New Collection
+  o["id"] = IV(c, "id")
+  o["file_id"] = IV(c, "file_id")
+  o["name"] = S(c, "name")
+  o["label"] = S(c, "label")
+  If Trim(o["label"]) = "" Then o["label"] = o["name"]
+  o["type"] = Lower(S(c, "type"))
+  o["pos_x"] = IV(c, "pos_x")
+  o["pos_y"] = IV(c, "pos_y")
+  o["width"] = IV(c, "width")
+  If o["width"] <= 0 Then o["width"] = 24
+  o["required"] = IV(c, "required")
+  o["default_value"] = S(c, "default_value")
+  o["validation"] = S(c, "validation")
+  o["formula"] = S(c, "formula")
+  o["indexed"] = IV(c, "indexed")
+  o["seq"] = IV(c, "seq")
+  Return o
+End
+
+Public Function ListFields(iFile As Integer) As Variant[]
+  Dim a As Variant[] = Data.Rows(
+    "SELECT * FROM _fields WHERE file_id=" & Data.I(iFile) & " ORDER BY seq, id")
+  Dim aOut As New Variant[]
+  Dim c As Collection
+  For Each c In a
+    aOut.Add(NormalizeField(c))
+  Next
+  Return aOut
+End
+
+Public Function GetField(iField As Integer) As Collection
+  Dim c As Collection = Data.OneRow("SELECT * FROM _fields WHERE id=" & Data.I(iField))
+  If c = Null Then Return Null
+  Return NormalizeField(c)
+End
+
+Public Function FieldByName(aFields As Variant[], sName As String) As Collection
+  Dim c As Collection
+  For Each c In aFields
+    If Lower(S(c, "name")) = Lower(sName) Then Return c
+  Next
+  Return Null
+End
+
+Public Function ValidFieldName(sName As String) As Boolean
+  If sName = "" Then Return False
+  If Lower(sName) = "id" Then Return False
+  Dim ch As String = Left(sName, 1)
+  If Not ((ch >= "A" And ch <= "Z") Or (ch >= "a" And ch <= "z")) Then Return False
+  Dim i As Integer
+  For i = 2 To Len(sName)
+    ch = Mid(sName, i, 1)
+    If Not ((ch >= "A" And ch <= "Z") Or (ch >= "a" And ch <= "z") Or
+            (ch >= "0" And ch <= "9") Or ch = "_") Then Return False
+  Next
+  Return True
+End
+
+' Check a field definition before saving. iExclude = field id being
+' edited (0 for a new field). Returns "" or a friendly error.
+Public Function ValidateFieldDef(iFile As Integer, cDef As Collection, iExclude As Integer) As String
+  Dim sName As String = Trim(S(cDef, "name"))
+  Dim sType As String = Lower(Trim(S(cDef, "type")))
+  If Not ValidFieldName(sName) Then
+    Return "Field name '" & sName & "' is not allowed. Use letters, digits " &
+           "and underscores, starting with a letter (and not 'id')."
+  Endif
+  If InStr("," & FIELD_TYPES & ",", "," & sType & ",") = 0 Then
+    Return "Field type '" & sType & "' is not one of: " & FIELD_TYPES & "."
+  Endif
+  Dim c As Collection
+  For Each c In ListFields(iFile)
+    If IV(c, "id") <> iExclude And Lower(S(c, "name")) = Lower(sName) Then
+      Return "This file already has a field named '" & sName & "'."
+    Endif
+  Next
+  Dim sVal As String = Trim(S(cDef, "validation"))
+  If sVal <> "" Then
+    If Left(Lower(sVal), 6) = "range:" Then
+      If Not IsNumericType(sType) And sType <> "date" Then
+        Return "A range check only makes sense on a number, money or date field."
+      Endif
+      Dim aParts As String[] = Split(Mid(sVal, 7), ":")
+      If aParts.Count <> 2 Then Return "Range check must look like range:min:max (either bound may be empty)."
+      If Trim(aParts[0]) <> "" And sType <> "date" And Not IsNumberStr(aParts[0]) Then
+        Return "Range minimum '" & aParts[0] & "' is not a number."
+      Endif
+      If Trim(aParts[1]) <> "" And sType <> "date" And Not IsNumberStr(aParts[1]) Then
+        Return "Range maximum '" & aParts[1] & "' is not a number."
+      Endif
+      If sType = "date" Then
+        If Trim(aParts[0]) <> "" And Not IsIsoDate(Trim(aParts[0])) Then
+          Return "Range minimum must be a date YYYY-MM-DD."
+        Endif
+        If Trim(aParts[1]) <> "" And Not IsIsoDate(Trim(aParts[1])) Then
+          Return "Range maximum must be a date YYYY-MM-DD."
+        Endif
+      Endif
+    Else If Left(Lower(sVal), 5) = "list:" Then
+      If Trim(Mid(sVal, 6)) = "" Then Return "List check must look like list:a|b|c."
+    Else
+      Return "Validation must be empty, range:min:max or list:a|b|c."
+    Endif
+  Endif
+  Dim sFormula As String = Trim(S(cDef, "formula"))
+  If sFormula <> "" Then
+    Dim sErr As String = CheckFormulaSyntax(sFormula)
+    If sErr <> "" Then Return "Formula: " & sErr
+  Endif
+  Return ""
+End
+
+Private Function ColumnType(sType As String) As String
+  Select sType
+    Case "number", "money"
+      Return "REAL"
+    Case "yesno"
+      Return "INTEGER"
+    Case Else
+      Return "TEXT"
+  End Select
+End
+
+Private Sub EnsureColumn(sTable As String, sName As String, sType As String)
+  Dim aCols As String[] = Data.TableColumns(sTable)
+  Dim sCol As String
+  For Each sCol In aCols
+    If Lower(sCol) = Lower(sName) Then Return
+  Next
+  Data.Exec("ALTER TABLE " & Data.QI(sTable) & " ADD COLUMN " &
+            Data.QI(sName) & " " & ColumnType(sType))
+End
+
+Private Function IndexName(iFile As Integer, sField As String) As String
+  Return "idx_f" & Str(iFile) & "_" & Lower(sField)
+End
+
+Private Sub SyncIndex(iFile As Integer, cField As Collection)
+  Dim sIdx As String = IndexName(iFile, S(cField, "name"))
+  If IV(cField, "indexed") <> 0 And Not IsCalculated(cField) Then
+    Data.Exec("CREATE INDEX IF NOT EXISTS " & Data.QI(sIdx) & " ON " &
+              Data.QI(TableName(iFile)) & " (" & Data.QI(S(cField, "name")) & ")")
+  Else
+    Data.Exec("DROP INDEX IF EXISTS " & Data.QI(sIdx))
+  Endif
+End
+
+' Add a field. cDef keys as in _fields (id/file_id ignored).
+' Returns the new field id or -1 (LastError set).
+Public Function AddField(iFile As Integer, cDef As Collection) As Integer
+  LastError = ""
+  If GetFile(iFile) = Null Then
+    LastError = "That file no longer exists."
+    Return -1
+  Endif
+  Dim sErr As String = ValidateFieldDef(iFile, cDef, 0)
+  If sErr <> "" Then
+    LastError = sErr
+    Return -1
+  Endif
+  Dim iSeq As Integer = IV(cDef, "seq")
+  If iSeq <= 0 Then
+    iSeq = CInt(Val(CStr(Data.Scalar(
+      "SELECT COALESCE(MAX(seq),0)+1 FROM _fields WHERE file_id=" & Data.I(iFile)))))
+  Endif
+  Data.Exec("INSERT INTO _fields (file_id, name, label, type, pos_x, pos_y, width," &
+    " required, default_value, validation, formula, indexed, seq) VALUES (" &
+    Data.I(iFile) & ", " & Data.Q(Trim(S(cDef, "name"))) & ", " &
+    Data.Q(Trim(S(cDef, "label"))) & ", " & Data.Q(Lower(Trim(S(cDef, "type")))) & ", " &
+    Data.I(IV(cDef, "pos_x")) & ", " & Data.I(IV(cDef, "pos_y")) & ", " &
+    Data.I(Max(1, IV(cDef, "width"))) & ", " & Data.I(If(IV(cDef, "required") <> 0, 1, 0)) & ", " &
+    Data.Q(S(cDef, "default_value")) & ", " & Data.Q(Trim(S(cDef, "validation"))) & ", " &
+    Data.Q(Trim(S(cDef, "formula"))) & ", " & Data.I(If(IV(cDef, "indexed") <> 0, 1, 0)) & ", " &
+    Data.I(iSeq) & ")")
+  Dim iId As Integer = Data.LastId()
+  Dim cNew As Collection = GetField(iId)
+  If Not IsCalculated(cNew) Then
+    EnsureColumn(TableName(iFile), S(cNew, "name"), S(cNew, "type"))
+  Endif
+  SyncIndex(iFile, cNew)
+  Return iId
+Catch
+  LastError = "Could not add field: " & Error.Text
+  Return -1
+End
+
+' Update a field definition. Renaming a stored field renames the data
+' column; turning a stored field calculated leaves the column orphaned
+' (ignored); turning a calculated field stored adds the column.
+' Returns "" or a friendly error.
+Public Function UpdateField(iField As Integer, cDef As Collection) As String
+  Dim cOld As Collection = GetField(iField)
+  If cOld = Null Then Return "That field no longer exists."
+  Dim iFile As Integer = IV(cOld, "file_id")
+  Dim sErr As String = ValidateFieldDef(iFile, cDef, iField)
+  If sErr <> "" Then Return sErr
+  Dim sOldName As String = S(cOld, "name")
+  Dim sNewName As String = Trim(S(cDef, "name"))
+  Dim bWasCalc As Boolean = IsCalculated(cOld)
+  Dim bIsCalc As Boolean = Trim(S(cDef, "formula")) <> ""
+  Dim sTable As String = TableName(iFile)
+  If Lower(sOldName) <> Lower(sNewName) And Not bWasCalc Then
+    ' stored rename = rename the column (SQLite >= 3.25)
+    Dim aCols As String[] = Data.TableColumns(sTable)
+    Dim bFound As Boolean = False
+    Dim sCol As String
+    For Each sCol In aCols
+      If Lower(sCol) = Lower(sOldName) Then bFound = True
+    Next
+    If bFound Then
+      Try Data.Exec("ALTER TABLE " & Data.QI(sTable) & " RENAME COLUMN " &
+                    Data.QI(sOldName) & " TO " & Data.QI(sNewName))
+      If Error Then
+        Return "Could not rename the data column (this SQLite may be too old): " & Error.Text
+      Endif
+    Endif
+    Data.Exec("DROP INDEX IF EXISTS " & Data.QI(IndexName(iFile, sOldName)))
+  Endif
+  Data.Exec("UPDATE _fields SET name=" & Data.Q(sNewName) &
+    ", label=" & Data.Q(Trim(S(cDef, "label"))) &
+    ", type=" & Data.Q(Lower(Trim(S(cDef, "type")))) &
+    ", pos_x=" & Data.I(IV(cDef, "pos_x")) &
+    ", pos_y=" & Data.I(IV(cDef, "pos_y")) &
+    ", width=" & Data.I(Max(1, IV(cDef, "width"))) &
+    ", required=" & Data.I(If(IV(cDef, "required") <> 0, 1, 0)) &
+    ", default_value=" & Data.Q(S(cDef, "default_value")) &
+    ", validation=" & Data.Q(Trim(S(cDef, "validation"))) &
+    ", formula=" & Data.Q(Trim(S(cDef, "formula"))) &
+    ", indexed=" & Data.I(If(IV(cDef, "indexed") <> 0, 1, 0)) &
+    ", seq=" & Data.I(If(IV(cDef, "seq") > 0, IV(cDef, "seq"), IV(cOld, "seq"))) &
+    " WHERE id=" & Data.I(iField))
+  Dim cNew As Collection = GetField(iField)
+  If Not bIsCalc Then EnsureColumn(sTable, sNewName, S(cNew, "type"))
+  SyncIndex(iFile, cNew)
+  Return ""
+Catch
+  Return "Could not save field: " & Error.Text
+End
+
+' Delete a field definition. The data column, if any, is left orphaned
+' and ignored (per spec); the index is dropped.
+Public Function DeleteField(iField As Integer) As String
+  Dim c As Collection = GetField(iField)
+  If c = Null Then Return "That field no longer exists."
+  Data.Exec("DROP INDEX IF EXISTS " & Data.QI(IndexName(IV(c, "file_id"), S(c, "name"))))
+  Data.Exec("DELETE FROM _fields WHERE id=" & Data.I(iField))
+  Return ""
+Catch
+  Return "Could not delete field: " & Error.Text
+End
+
+' PFS-style auto-layout: stack fields in seq order at x=0, one
+' row per field (memo gets two; labels sit above inputs).
+Public Function AutoLayout(iFile As Integer) As String
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim iY As Integer = 0
+  Dim c As Collection
+  For Each c In aFields
+    Data.Exec("UPDATE _fields SET pos_x=0, pos_y=" & Data.I(iY) &
+              " WHERE id=" & Data.I(IV(c, "id")))
+    If S(c, "type") = "memo" Then
+      iY += 2
+    Else
+      iY += 1
+    Endif
+  Next
+  Return ""
+Catch
+  Return "Auto-layout failed: " & Error.Text
+End
+
+' ------------------------------------------------- calculated fields
+' Safe formula parser (NO eval). Grammar:
+'   expr       := comparison
+'   comparison := additive (('='|'<>'|'<'|'>'|'<='|'>=') additive)?
+'   additive   := term (('+'|'-') term)*
+'   term       := unary (('*'|'/') unary)*
+'   unary      := '-' unary | primary
+'   primary    := number | fieldname | FUNC '(' args ')' | '(' expr ')'
+'   FUNC       := ABS(x) | ROUND(x[,n]) | MIN(a,b,...) | MAX(a,b,...)
+'                 | IF(cond, a, b)     (cond is a comparison; the
+'                 untaken branch is NOT evaluated, so IF(Qty=0,0,1/Qty)
+'                 is a safe guard)
+' Field references are bare names. Calculated fields may reference
+' other calculated fields (resolved recursively; a cycle is an error).
+' An empty numeric field counts as 0. Division by zero, an unknown
+' field or a non-numeric field raise a friendly error; the record
+' then shows the field empty with the message in "_errors".
+
+Private aTokKind As String[]
+Private aTokText As String[]
+Private iTokPos As Integer
+
+Private Sub Tokenize(sFormula As String)
+  aTokKind = New String[]
+  aTokText = New String[]
+  Dim i As Integer = 1, iLen As Integer = Len(sFormula)
+  While i <= iLen
+    Dim ch As String = Mid(sFormula, i, 1)
+    If ch = " " Or ch = Chr(9) Or ch = Chr(10) Or ch = Chr(13) Then
+      i += 1
+    Else If (ch >= "0" And ch <= "9") Or
+            (ch = "." And i < iLen And Mid(sFormula, i + 1, 1) >= "0" And
+             Mid(sFormula, i + 1, 1) <= "9") Then
+      Dim sNum As String = ""
+      Dim bDot As Boolean = False
+      While i <= iLen
+        Dim c2 As String = Mid(sFormula, i, 1)
+        If c2 >= "0" And c2 <= "9" Then
+          sNum &= c2
+          i += 1
+        Else If c2 = "." And Not bDot Then
+          bDot = True
+          sNum &= c2
+          i += 1
+        Else
+          Break
+        Endif
+      Wend
+      aTokKind.Add("num")
+      aTokText.Add(sNum)
+    Else If ch = "\"" Then
+      Dim sStr As String = ""
+      i += 1
+      Dim bClosed As Boolean = False
+      While i <= iLen
+        Dim c4 As String = Mid(sFormula, i, 1)
+        If c4 = "\\" And i < iLen Then
+          sStr &= Mid(sFormula, i + 1, 1)
+          i += 2
+        Else If c4 = "\"" Then
+          If i < iLen And Mid(sFormula, i + 1, 1) = "\"" Then
+            sStr &= "\""
+            i += 2
+          Else
+            bClosed = True
+            i += 1
+            Break
+          Endif
+        Else
+          sStr &= c4
+          i += 1
+        Endif
+      Wend
+      If Not bClosed Then Error.Raise("Unterminated text in formula (missing closing quote).")
+      aTokKind.Add("str")
+      aTokText.Add(sStr)
+    Else If (ch >= "A" And ch <= "Z") Or (ch >= "a" And ch <= "z") Or ch = "_" Then
+      Dim sId As String = ""
+      While i <= iLen
+        Dim c3 As String = Mid(sFormula, i, 1)
+        If (c3 >= "A" And c3 <= "Z") Or (c3 >= "a" And c3 <= "z") Or
+           (c3 >= "0" And c3 <= "9") Or c3 = "_" Then
+          sId &= c3
+          i += 1
+        Else
+          Break
+        Endif
+      Wend
+      aTokKind.Add("id")
+      aTokText.Add(sId)
+    Else If ch = "<" And i < iLen And (Mid(sFormula, i + 1, 1) = ">" Or
+                                        Mid(sFormula, i + 1, 1) = "=") Then
+      aTokKind.Add("op")
+      aTokText.Add(Mid(sFormula, i, 2))
+      i += 2
+    Else If ch = ">" And i < iLen And Mid(sFormula, i + 1, 1) = "=" Then
+      aTokKind.Add("op")
+      aTokText.Add(">=")
+      i += 2
+    Else If InStr("+-*/(),=<>", ch) > 0 Then
+      aTokKind.Add("op")
+      aTokText.Add(ch)
+      i += 1
+    Else
+      Error.Raise("Unexpected character '" & ch & "' in formula.")
+    Endif
+  Wend
+  aTokKind.Add("end")
+  aTokText.Add("")
+End
+
+Private Function PeekKind() As String
+  Return aTokKind[iTokPos]
+End
+
+Private Function PeekText() As String
+  Return aTokText[iTokPos]
+End
+
+Private Function NextTok() As String
+  Dim s As String = aTokText[iTokPos]
+  If iTokPos < aTokKind.Count - 1 Then iTokPos += 1
+  Return s
+End
+
+Private Sub ExpectOp(sOp As String)
+  If PeekKind() <> "op" Or PeekText() <> sOp Then
+    Error.Raise("Expected '" & sOp & "' in formula but found '" &
+                If(PeekText() = "", "end of formula", PeekText()) & "'.")
+  Endif
+  NextTok()
+End
+
+Private Function Node(sKind As String) As Collection
+  Dim c As New Collection
+  c["kind"] = sKind
+  Return c
+End
+
+Private Function ParseExpr() As Collection
+  Dim cLeft As Collection = ParseAdditive()
+  If PeekKind() = "op" And InStr(" = <> < > <= >= ", " " & PeekText() & " ") > 0 Then
+    Dim sOp As String = NextTok()
+    Dim c As Collection = Node("cmp")
+    c["op"] = sOp
+    c["a"] = cLeft
+    c["b"] = ParseAdditive()
+    Return c
+  Endif
+  Return cLeft
+End
+
+Private Function ParseAdditive() As Collection
+  Dim cLeft As Collection = ParseTerm()
+  While PeekKind() = "op" And (PeekText() = "+" Or PeekText() = "-")
+    Dim sOp As String = NextTok()
+    Dim c As Collection = Node("bin")
+    c["op"] = sOp
+    c["a"] = cLeft
+    c["b"] = ParseTerm()
+    cLeft = c
+  Wend
+  Return cLeft
+End
+
+Private Function ParseTerm() As Collection
+  Dim cLeft As Collection = ParseUnary()
+  While PeekKind() = "op" And (PeekText() = "*" Or PeekText() = "/")
+    Dim sOp As String = NextTok()
+    Dim c As Collection = Node("bin")
+    c["op"] = sOp
+    c["a"] = cLeft
+    c["b"] = ParseUnary()
+    cLeft = c
+  Wend
+  Return cLeft
+End
+
+Private Function ParseUnary() As Collection
+  If PeekKind() = "op" And PeekText() = "-" Then
+    NextTok()
+    Dim c As Collection = Node("neg")
+    c["a"] = ParseUnary()
+    Return c
+  Endif
+  If PeekKind() = "op" And PeekText() = "+" Then
+    NextTok()
+    Return ParseUnary()
+  Endif
+  Return ParsePrimary()
+End
+
+Private Function ParsePrimary() As Collection
+  If PeekKind() = "str" Then
+    Dim cS As Collection = Node("str")
+    cS["val"] = NextTok()
+    Return cS
+  Endif
+  If PeekKind() = "num" Then
+    Dim c As Collection = Node("num")
+    c["val"] = Val(NextTok())
+    Return c
+  Endif
+  If PeekKind() = "op" And PeekText() = "(" Then
+    NextTok()
+    Dim cIn As Collection = ParseExpr()
+    ExpectOp(")")
+    Return cIn
+  Endif
+  If PeekKind() = "id" Then
+    Dim sName As String = NextTok()
+    If PeekKind() = "op" And PeekText() = "(" Then
+      NextTok()
+      Dim aArgs As New Variant[]
+      If Not (PeekKind() = "op" And PeekText() = ")") Then
+        aArgs.Add(ParseExpr())
+        While PeekKind() = "op" And PeekText() = ","
+          NextTok()
+          aArgs.Add(ParseExpr())
+        Wend
+      Endif
+      ExpectOp(")")
+      Dim sFunc As String = Upper(sName)
+      Select sFunc
+        Case "ABS"
+          If aArgs.Count <> 1 Then Error.Raise("ABS takes 1 argument.")
+        Case "ROUND"
+          If aArgs.Count < 1 Or aArgs.Count > 2 Then Error.Raise("ROUND takes 1 or 2 arguments.")
+        Case "MIN", "MAX"
+          If aArgs.Count < 1 Then Error.Raise(sFunc & " takes at least 1 argument.")
+        Case "IF"
+          If aArgs.Count <> 3 Then Error.Raise("IF takes 3 arguments: IF(condition, value-if-true, value-if-false).")
+        Case Else
+          Error.Raise("Unknown function '" & sName & "'. Available: ABS, ROUND, MIN, MAX, IF.")
+      End Select
+      Dim cF As Collection = Node("func")
+      cF["name"] = sFunc
+      cF["args"] = aArgs
+      Return cF
+    Endif
+    Dim cR As Collection = Node("ref")
+    cR["name"] = sName
+    Return cR
+  Endif
+  Error.Raise("Expected a number, field name or '(' in formula but found '" &
+              If(PeekText() = "", "end of formula", PeekText()) & "'.")
+End
+
+' Parse a formula to an AST. Raises a friendly error on bad syntax.
+Private Function ParseFormula(sFormula As String) As Collection
+  Tokenize(sFormula)
+  iTokPos = 0
+  Dim c As Collection = ParseExpr()
+  If PeekKind() <> "end" Then
+    Error.Raise("Unexpected '" & PeekText() & "' after the end of the formula.")
+  Endif
+  Return c
+End
+
+' "" if the formula parses, else the error message.
+Public Function CheckFormulaSyntax(sFormula As String) As String
+  ParseFormula(sFormula)
+  Return ""
+Catch
+  Return Error.Text
+End
+
+' Evaluation context (module state; single-threaded GUI/core use).
+Private aEvalFields As Variant[]
+Private cEvalVals As Collection
+Private cEvalErrors As Collection
+Private aVisiting As String[]
+
+Private Function EvalNodeV(cNode As Collection) As Variant
+  Select S(cNode, "kind")
+    Case "num"
+      Return F(cNode, "val")
+    Case "str"
+      Return S(cNode, "val")
+    Case "ref"
+      Return EvalRefV(S(cNode, "name"))
+    Case "neg"
+      Return -ToNum(EvalNodeV(cNode["a"]))
+    Case "bin"
+      Dim fA As Float = ToNum(EvalNodeV(cNode["a"]))
+      Dim fB As Float = ToNum(EvalNodeV(cNode["b"]))
+      Select S(cNode, "op")
+        Case "+"
+          Return fA + fB
+        Case "-"
+          Return fA - fB
+        Case "*"
+          Return fA * fB
+        Case "/"
+          If fB = 0 Then Error.Raise("Division by zero.")
+          Return fA / fB
+      End Select
+    Case "cmp"
+      Dim vL As Variant = EvalNodeV(cNode["a"])
+      Dim vR As Variant = EvalNodeV(cNode["b"])
+      Dim iCmp As Integer
+      If TypeOf(vL) = gb.String Or TypeOf(vR) = gb.String Then
+        ' text comparison, case-insensitive (e.g. Period="Monthly")
+        Dim sL As String = Lower(ToText(vL)), sR As String = Lower(ToText(vR))
+        If sL < sR Then
+          iCmp = -1
+        Else If sL > sR Then
+          iCmp = 1
+        Else
+          iCmp = 0
+        Endif
+      Else
+        Dim fL As Float = ToNum(vL), fR As Float = ToNum(vR)
+        If fL < fR Then
+          iCmp = -1
+        Else If fL > fR Then
+          iCmp = 1
+        Else
+          iCmp = 0
+        Endif
+      Endif
+      Select S(cNode, "op")
+        Case "="
+          Return If(iCmp = 0, 1.0, 0.0)
+        Case "<>"
+          Return If(iCmp <> 0, 1.0, 0.0)
+        Case "<"
+          Return If(iCmp < 0, 1.0, 0.0)
+        Case ">"
+          Return If(iCmp > 0, 1.0, 0.0)
+        Case "<="
+          Return If(iCmp <= 0, 1.0, 0.0)
+        Case ">="
+          Return If(iCmp >= 0, 1.0, 0.0)
+      End Select
+    Case "func"
+      Dim aArgs As Variant[] = cNode["args"]
+      Select S(cNode, "name")
+        Case "ABS"
+          Return Abs(ToNum(EvalNodeV(aArgs[0])))
+        Case "ROUND"
+          Dim iPlaces As Integer = 0
+          If aArgs.Count = 2 Then iPlaces = CInt(ToNum(EvalNodeV(aArgs[1])))
+          Return RoundHalfAway(ToNum(EvalNodeV(aArgs[0])), iPlaces)
+        Case "MIN", "MAX"
+          Dim fBest As Float = ToNum(EvalNodeV(aArgs[0]))
+          Dim i As Integer
+          For i = 1 To aArgs.Count - 1
+            Dim fV As Float = ToNum(EvalNodeV(aArgs[i]))
+            If S(cNode, "name") = "MIN" Then
+              If fV < fBest Then fBest = fV
+            Else
+              If fV > fBest Then fBest = fV
+            Endif
+          Next
+          Return fBest
+        Case "IF"
+          Dim vCond As Variant = EvalNodeV(aArgs[0])
+          Dim bTrue As Boolean
+          If TypeOf(vCond) = gb.String Then
+            bTrue = Trim(CStr(vCond)) <> ""
+          Else
+            bTrue = ToNum(vCond) <> 0
+          Endif
+          If bTrue Then
+            Return EvalNodeV(aArgs[1])
+          Else
+            Return EvalNodeV(aArgs[2])
+          Endif
+      End Select
+  End Select
+  Error.Raise("Bad formula.")
+End
+
+' Coerce an evaluated value to a number for arithmetic.
+Private Function ToNum(v As Variant) As Float
+  If TypeOf(v) = gb.String Then
+    If Trim(CStr(v)) = "" Then Return 0
+    If IsNumberStr(CStr(v)) Then Return ParseNumberVal(CStr(v))
+    Error.Raise("'" & CStr(v) & "' is not a number.")
+  Endif
+  Return CFloat(v)
+End
+
+Private Function ToText(v As Variant) As String
+  If TypeOf(v) = gb.String Then Return CStr(v)
+  Return NumStr(CFloat(v))
+End
+
+Private Function EvalRefV(sName As String) As Variant
+  Dim cField As Collection = FieldByName(aEvalFields, sName)
+  If cField = Null Then Error.Raise("Unknown field '" & sName & "' in formula.")
+  Dim sReal As String = S(cField, "name")
+  If IsCalculated(cField) Then
+    If aVisiting.Find(Lower(sReal)) >= 0 Then
+      Error.Raise("Circular formula involving '" & sReal & "'.")
+    Endif
+    If cEvalErrors.Exist(sReal) Then Error.Raise(CStr(cEvalErrors[sReal]))
+    If Not cEvalVals.Exist(sReal) Or S(cEvalVals, sReal) = "" Then
+      ComputeOne(cField)
+    Endif
+    If cEvalErrors.Exist(sReal) Then Error.Raise(CStr(cEvalErrors[sReal]))
+    Dim sCalc As String = S(cEvalVals, sReal)
+    If IsNumberStr(sCalc) Then Return ParseNumberVal(sCalc)
+    Return sCalc
+  Endif
+  Dim sVal As String = Trim(GetCI(cEvalVals, sReal))
+  Select S(cField, "type")
+    Case "number", "money"
+      If sVal = "" Then Return 0.0
+      Return ParseNumberVal(sVal)
+    Case "yesno"
+      Dim sYn As String = ParseYesNo(sVal)
+      If sYn = "" Then Return 0.0
+      Return ParseNumberVal(sYn)
+    Case Else
+      ' text / memo / date: string value, for comparisons like
+      ' IF(Period="Monthly", Cost*12, Cost)
+      Return sVal
+  End Select
+End
+
+' Compute one calculated field into cEvalVals / cEvalErrors.
+Private Sub ComputeOne(cField As Collection)
+  Dim sName As String = S(cField, "name")
+  aVisiting.Add(Lower(sName))
+  Try ComputeOneInner(cField)
+  If Error Then
+    cEvalVals[sName] = ""
+    cEvalErrors[sName] = Error.Text
+  Endif
+  aVisiting.Remove(aVisiting.Find(Lower(sName)))
+End
+
+Private Sub ComputeOneInner(cField As Collection)
+  Dim cAst As Collection = ParseFormula(S(cField, "formula"))
+  Dim v As Variant = EvalNodeV(cAst)
+  If TypeOf(v) = gb.String Then
+    cEvalVals[S(cField, "name")] = CStr(v)
+  Else
+    cEvalVals[S(cField, "name")] = NumStr(CFloat(v))
+  Endif
+End
+
+' Fill calculated fields of a record in place. Returns a Collection of
+' field name -> error message (empty when all computed fine). Also
+' stored on the record as "_errors" when non-empty.
+Public Function ComputeCalculated(aFields As Variant[], cVals As Collection) As Collection
+  aEvalFields = aFields
+  cEvalVals = cVals
+  cEvalErrors = New Collection
+  aVisiting = New String[]
+  Dim c As Collection
+  For Each c In aFields
+    If IsCalculated(c) Then
+      ' force recompute: drop any stale value first
+      If cVals.Exist(S(c, "name")) Then cVals.Remove(S(c, "name"))
+      ComputeOne(c)
+    Endif
+  Next
+  If cEvalErrors.Count > 0 Then
+    cVals["_errors"] = cEvalErrors
+  Else If cVals.Exist("_errors") Then
+    cVals.Remove("_errors")
+  Endif
+  Return cEvalErrors
+End
+
+' Evaluate one formula against a record. Returns Collection with
+' "value" (Float) and "error" (String, "" on success).
+Public Function EvalFormula(sFormula As String, aFields As Variant[], cVals As Collection) As Collection
+  Dim o As New Collection
+  o["value"] = 0.0
+  o["error"] = ""
+  ' work on a copy so calculated refs can be filled without surprises
+  Dim cCopy As New Collection
+  Dim sK As String
+  For Each sK In cVals.Keys
+    cCopy[sK] = cVals[sK]
+  Next
+  aEvalFields = aFields
+  cEvalVals = cCopy
+  cEvalErrors = New Collection
+  aVisiting = New String[]
+  Dim cAst As Collection = ParseFormula(sFormula)
+  o["value"] = EvalNodeV(cAst)
+  Return o
+Catch
+  o["error"] = Error.Text
+  Return o
+End
+
+' ------------------------------------------------------- record validation
+' Validate (and normalize in place) the stored-field values of a
+' record. bInsert applies default values to empty fields. Returns ""
+' or a friendly error naming the field label.
+Public Function ValidateValues(aFields As Variant[], cVals As Collection, bInsert As Boolean) As String
+  Dim c As Collection
+  For Each c In aFields
+    If IsCalculated(c) Then
+      ' calculated fields are not entered or validated
+    Else
+    Dim sName As String = S(c, "name")
+    Dim sLabel As String = FieldLabel(c)
+    Dim sVal As String = Trim(GetCI(cVals, sName))
+    If sVal = "" And bInsert And Trim(S(c, "default_value")) <> "" Then
+      sVal = Trim(S(c, "default_value"))
+    Endif
+    If sVal = "" Then
+      If IV(c, "required") <> 0 Then
+        Return sLabel & " is required - please fill it in."
+      Endif
+      cVals[sName] = ""
+    Else
+    Select S(c, "type")
+      Case "number", "money"
+        If Not IsNumberStr(sVal) Then
+          Return sLabel & " must be a number (got '" & sVal & "')."
+        Endif
+        Dim f As Float = ParseNumberVal(sVal)
+        If S(c, "type") = "money" Then f = RoundHalfAway(f, 2)
+        sVal = NumStr(f)
+      Case "date"
+        If Not IsIsoDate(sVal) Then
+          Return sLabel & " must be a date as YYYY-MM-DD (got '" & sVal & "')."
+        Endif
+      Case "yesno"
+        Dim sYn As String = ParseYesNo(sVal)
+        If sYn = "" Then Return sLabel & " must be Yes or No (got '" & sVal & "')."
+        sVal = sYn
+    End Select
+    ' range / list checks
+    Dim sCheck As String = Trim(S(c, "validation"))
+    If Left(Lower(sCheck), 6) = "range:" Then
+      Dim aParts As String[] = Split(Mid(sCheck, 7), ":")
+      Dim sMin As String = Trim(aParts[0]), sMax As String = Trim(aParts[1])
+      If S(c, "type") = "date" Then
+        If sMin <> "" And sVal < sMin Then
+          Return sLabel & " must be on or after " & sMin & "."
+        Endif
+        If sMax <> "" And sVal > sMax Then
+          Return sLabel & " must be on or before " & sMax & "."
+        Endif
+      Else
+        Dim fV As Float = ParseNumberVal(sVal)
+        If sMin <> "" And IsNumberStr(sMin) And fV < ParseNumberVal(sMin) Then
+          Return sLabel & " must be at least " & sMin & "."
+        Endif
+        If sMax <> "" And IsNumberStr(sMax) And fV > ParseNumberVal(sMax) Then
+          Return sLabel & " must be at most " & sMax & "."
+        Endif
+      Endif
+    Else If Left(Lower(sCheck), 5) = "list:" Then
+      Dim aItems As String[] = Split(Mid(sCheck, 6), "|")
+      Dim bOk As Boolean = False
+      Dim sItem As String
+      For Each sItem In aItems
+        If Lower(Trim(sItem)) = Lower(sVal) Then
+          sVal = Trim(sItem)   ' store the list's own spelling
+          bOk = True
+        Endif
+      Next
+      If Not bOk Then
+        Return sLabel & " must be one of: " & Replace(Mid(sCheck, 6), "|", ", ") & "."
+      Endif
+    Endif
+    cVals[sName] = sVal
+    Endif
+    Endif
+  Next
+  Return ""
+End
+
+' ---------------------------------------------------------------- records
+Private Function StoredFields(aFields As Variant[]) As Variant[]
+  Dim aOut As New Variant[]
+  Dim c As Collection
+  For Each c In aFields
+    If Not IsCalculated(c) Then aOut.Add(c)
+  Next
+  Return aOut
+End
+
+Private Function SqlLiteral(cField As Collection, sVal As String) As String
+  If Trim(sVal) = "" Then Return "NULL"
+  Select S(cField, "type")
+    Case "number", "money"
+      Return Data.N(Val(sVal))
+    Case "yesno"
+      Return If(sVal = "1", "1", "0")
+    Case Else
+      Return Data.Q(sVal)
+  End Select
+End
+
+Private Function RawToString(cField As Collection, v As Variant) As String
+  If IsNull(v) Then Return ""
+  Select S(cField, "type")
+    Case "number", "money"
+      Return NumStr(ParseNumberVal(CStr(v)))
+    Case "yesno"
+      Return If(ParseNumberVal(CStr(v)) <> 0, "1", "0")
+    Case Else
+      Return CStr(v)
+  End Select
+End
+
+' Build a record Collection from a raw DB row (stored fields only),
+' then compute calculated fields.
+Private Function RowToRecord(aFields As Variant[], cRow As Collection) As Collection
+  Dim o As New Collection
+  o["_id"] = IV(cRow, "id")
+  Dim c As Collection
+  For Each c In aFields
+    If Not IsCalculated(c) Then
+      Dim sName As String = S(c, "name")
+      ' column may be missing if the field was added by the other
+      ' version before its column existed, or orphaned: tolerate.
+      If cRow.Exist(sName) Then
+        o[sName] = RawToString(c, cRow[sName])
+      Else
+        o[sName] = ""
+      Endif
+    Endif
+  Next
+  ComputeCalculated(aFields, o)
+  Return o
+End
+
+Private Function SelectStored(iFile As Integer, aFields As Variant[]) As String
+  Dim sCols As String = "id"
+  Dim aCols As String[] = Data.TableColumns(TableName(iFile))
+  Dim c As Collection
+  For Each c In StoredFields(aFields)
+    Dim sCol As String
+    For Each sCol In aCols
+      If Lower(sCol) = Lower(S(c, "name")) Then
+        sCols &= ", " & Data.QI(sCol)
+        Break
+      Endif
+    Next
+  Next
+  Return "SELECT " & sCols & " FROM " & Data.QI(TableName(iFile))
+End
+
+Public Function RecordCount(iFile As Integer) As Integer
+  If GetFile(iFile) = Null Then Return 0
+  Return CInt(Val(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM " & Data.QI(TableName(iFile))))))
+End
+
+' Insert a record from name->string values. Returns new id or -1.
+Public Function InsertRecord(iFile As Integer, cVals As Collection) As Integer
+  LastError = ""
+  If GetFile(iFile) = Null Then
+    LastError = "That file no longer exists."
+    Return -1
+  Endif
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim sErr As String = ValidateValues(aFields, cVals, True)
+  If sErr <> "" Then
+    LastError = sErr
+    Return -1
+  Endif
+  Dim aStored As Variant[] = StoredFields(aFields)
+  If aStored.Count = 0 Then
+    Data.Exec("INSERT INTO " & Data.QI(TableName(iFile)) & " DEFAULT VALUES")
+    Return Data.LastId()
+  Endif
+  Dim sCols As String = "", sVals As String = ""
+  Dim c As Collection
+  For Each c In aStored
+    If sCols <> "" Then
+      sCols &= ", "
+      sVals &= ", "
+    Endif
+    sCols &= Data.QI(S(c, "name"))
+    sVals &= SqlLiteral(c, S(cVals, S(c, "name")))
+  Next
+  Data.Exec("INSERT INTO " & Data.QI(TableName(iFile)) &
+            " (" & sCols & ") VALUES (" & sVals & ")")
+  Return Data.LastId()
+Catch
+  LastError = "Could not save record: " & Error.Text
+  Return -1
+End
+
+' Update a record. Returns "" or a friendly error.
+Public Function UpdateRecord(iFile As Integer, iId As Integer, cVals As Collection) As String
+  If GetFile(iFile) = Null Then Return "That file no longer exists."
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim sErr As String = ValidateValues(aFields, cVals, False)
+  If sErr <> "" Then Return sErr
+  Dim aStored As Variant[] = StoredFields(aFields)
+  If aStored.Count = 0 Then Return ""
+  Dim sSet As String = ""
+  Dim c As Collection
+  For Each c In aStored
+    If sSet <> "" Then sSet &= ", "
+    sSet &= Data.QI(S(c, "name")) & "=" & SqlLiteral(c, S(cVals, S(c, "name")))
+  Next
+  Data.Exec("UPDATE " & Data.QI(TableName(iFile)) & " SET " & sSet &
+            " WHERE id=" & Data.I(iId))
+  Return ""
+Catch
+  Return "Could not save record: " & Error.Text
+End
+
+Public Function DeleteRecord(iFile As Integer, iId As Integer) As String
+  If GetFile(iFile) = Null Then Return "That file no longer exists."
+  Data.Exec("DELETE FROM " & Data.QI(TableName(iFile)) & " WHERE id=" & Data.I(iId))
+  Return ""
+Catch
+  Return "Could not delete record: " & Error.Text
+End
+
+Public Function GetRecord(iFile As Integer, iId As Integer) As Collection
+  If GetFile(iFile) = Null Then Return Null
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim cRow As Collection = Data.OneRow(SelectStored(iFile, aFields) &
+                                       " WHERE id=" & Data.I(iId))
+  If cRow = Null Then Return Null
+  Return RowToRecord(aFields, cRow)
+End
+
+' Compare two string values by field type: -1, 0, 1. Empty first.
+Public Function CompareValues(sType As String, sA As String, sB As String) As Integer
+  If IsNumericType(sType) Or sType = "yesno" Then
+    Dim fA As Float = If(Trim(sA) = "", -1E+30, ParseNumberVal(sA))
+    Dim fB As Float = If(Trim(sB) = "", -1E+30, ParseNumberVal(sB))
+    If fA < fB Then Return -1
+    If fA > fB Then Return 1
+    Return 0
+  Endif
+  Dim a As String = Lower(sA), b As String = Lower(sB)
+  If a < b Then Return -1
+  If a > b Then Return 1
+  Return 0
+End
+
+' In-memory sort (handles calculated fields). Sort keys are module
+' state: primary field, optional secondary (group) field.
+Private sSortFieldG As String
+Private sSortTypeG As String
+Private bSortDescG As Boolean
+Private sGroupFieldG As String
+Private sGroupTypeG As String
+
+Private Function CompareRecords(cA As Collection, cB As Collection) As Integer
+  If sGroupFieldG <> "" Then
+    Dim iG As Integer = CompareValues(sGroupTypeG, GetCI(cA, sGroupFieldG),
+                                      GetCI(cB, sGroupFieldG))
+    If iG <> 0 Then Return iG
+  Endif
+  If sSortFieldG = "" Then
+    Return Sgn(IV(cA, "_id") - IV(cB, "_id"))
+  Endif
+  Dim iC As Integer = CompareValues(sSortTypeG, GetCI(cA, sSortFieldG),
+                                    GetCI(cB, sSortFieldG))
+  If iC = 0 Then iC = Sgn(IV(cA, "_id") - IV(cB, "_id"))
+  If bSortDescG Then iC = -iC
+  Return iC
+End
+
+Private Sub QuickSortRecords(a As Variant[], iLo As Integer, iHi As Integer)
+  If iLo >= iHi Then Return
+  Dim cPivot As Collection = a[(iLo + iHi) \ 2]
+  Dim i As Integer = iLo, j As Integer = iHi
+  While i <= j
+    While CompareRecords(a[i], cPivot) < 0
+      i += 1
+    Wend
+    While CompareRecords(a[j], cPivot) > 0
+      j -= 1
+    Wend
+    If i <= j Then
+      Dim vTmp As Variant = a[i]
+      a[i] = a[j]
+      a[j] = vTmp
+      i += 1
+      j -= 1
+    Endif
+  Wend
+  QuickSortRecords(a, iLo, j)
+  QuickSortRecords(a, i, iHi)
+End
+
+Public Sub SortRecords(aRecords As Variant[], aFields As Variant[], sSortField As String, bDesc As Boolean, Optional sGroupField As String = "")
+  sSortFieldG = sSortField
+  bSortDescG = bDesc
+  sGroupFieldG = sGroupField
+  Dim cF As Collection = FieldByName(aFields, sSortField)
+  sSortTypeG = If(cF = Null, "text", S(cF, "type"))
+  Dim cG As Collection = FieldByName(aFields, sGroupField)
+  sGroupTypeG = If(cG = Null, "text", S(cG, "type"))
+  If aRecords.Count > 1 Then QuickSortRecords(aRecords, 0, aRecords.Count - 1)
+End
+
+' All records of a file, calculated fields computed, optionally sorted
+' by any field (stored or calculated).
+Public Function ListRecords(iFile As Integer, Optional sSortField As String = "", Optional bDesc As Boolean = False) As Variant[]
+  Dim aOut As New Variant[]
+  If GetFile(iFile) = Null Then Return aOut
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim aRows As Variant[] = Data.Rows(SelectStored(iFile, aFields) & " ORDER BY id")
+  Dim cRow As Collection
+  For Each cRow In aRows
+    aOut.Add(RowToRecord(aFields, cRow))
+  Next
+  If sSortField <> "" Then SortRecords(aOut, aFields, sSortField, bDesc)
+  Return aOut
+End
+
+' ------------------------------------------------------- search by example
+' Criteria: Variant[] of Collection {field, op, value}; op one of
+' =, ~ (contains), >, <, >=, <=, <>. Text = is exact (case-insens),
+' ~ contains (case-insens); number/money/date compare by value;
+' calculated fields are computed in memory first. Criteria with an
+' empty value are ignored; no criteria = all records.
+Public Function MatchCriterion(cField As Collection, sRecVal As String, sOp As String, sCrit As String) As Boolean
+  Dim sType As String = S(cField, "type")
+  If sOp = "~" Then
+    Return InStr(Lower(DisplayValue(cField, sRecVal)), Lower(sCrit)) > 0 Or
+           InStr(Lower(sRecVal), Lower(sCrit)) > 0
+  Endif
+  If Trim(sRecVal) = "" Then Return sOp = "<>"
+  If IsNumericType(sType) Then
+    If Not IsNumberStr(sCrit) Then Return False
+    Dim fC As Float = ParseNumberVal(sCrit)
+    Dim fR As Float = ParseNumberVal(sRecVal)
+    Select sOp
+      Case "="
+        Return fR = fC
+      Case "<>"
+        Return fR <> fC
+      Case ">"
+        Return fR > fC
+      Case "<"
+        Return fR < fC
+      Case ">="
+        Return fR >= fC
+      Case "<="
+        Return fR <= fC
+    End Select
+    Return False
+  Endif
+  If sType = "yesno" Then
+    Dim sYn As String = ParseYesNo(sCrit)
+    If sYn = "" Then Return False
+    Select sOp
+      Case "="
+        Return sRecVal = sYn
+      Case "<>"
+        Return sRecVal <> sYn
+      Case Else
+        Return CompareValues("yesno", sRecVal, sYn) = If(sOp = ">", 1, -1) Or
+               ((sOp = ">=" Or sOp = "<=") And sRecVal = sYn)
+    End Select
+  Endif
+  ' text / memo / date: case-insensitive, ISO dates sort correctly
+  Dim iCmp As Integer = CompareValues(sType, sRecVal, sCrit)
+  Select sOp
+    Case "="
+      Return iCmp = 0
+    Case "<>"
+      Return iCmp <> 0
+    Case ">"
+      Return iCmp > 0
+    Case "<"
+      Return iCmp < 0
+    Case ">="
+      Return iCmp >= 0
+    Case "<="
+      Return iCmp <= 0
+  End Select
+  Return False
+End
+
+Public Function SearchRecords(iFile As Integer, aCriteria As Variant[], Optional sSortField As String = "", Optional bDesc As Boolean = False) As Variant[]
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim aAll As Variant[] = ListRecords(iFile)
+  Dim aOut As New Variant[]
+  Dim cRec As Collection
+  For Each cRec In aAll
+    Dim bMatch As Boolean = True
+    Dim cCrit As Collection
+    For Each cCrit In aCriteria
+      If Trim(S(cCrit, "value")) <> "" Then
+        Dim cField As Collection = FieldByName(aFields, S(cCrit, "field"))
+        If cField = Null Then
+          bMatch = False
+          Break
+        Endif
+        If Not MatchCriterion(cField, GetCI(cRec, S(cField, "name")),
+                              S(cCrit, "op"), Trim(S(cCrit, "value"))) Then
+          bMatch = False
+          Break
+        Endif
+      Endif
+    Next
+    If bMatch Then aOut.Add(cRec)
+  Next
+  If sSortField <> "" Then SortRecords(aOut, aFields, sSortField, bDesc)
+  Return aOut
+End
+
+' Criteria text form (for _searches): one "FieldName<op>value" per line.
+Public Function CriteriaToText(aCriteria As Variant[]) As String
+  Dim aLines As New String[]
+  Dim c As Collection
+  For Each c In aCriteria
+    If Trim(S(c, "value")) <> "" Then
+      aLines.Add(S(c, "field") & S(c, "op") & Trim(S(c, "value")))
+    Endif
+  Next
+  Return aLines.Join("\n")
+End
+
+Public Function ParseCriteriaText(sText As String) As Variant[]
+  Dim aOut As New Variant[]
+  Dim aLines As String[] = Split(Replace(sText, "\r\n", "\n"), "\n")
+  Dim sLine As String
+  For Each sLine In aLines
+    sLine = Trim(sLine)
+    If sLine <> "" Then
+    Dim i As Integer, sOp As String = "", iOpPos As Integer = 0
+    For i = 1 To Len(sLine)
+      Dim sTwo As String = Mid(sLine, i, 2)
+      If sTwo = ">=" Or sTwo = "<=" Or sTwo = "<>" Then
+        sOp = sTwo
+        iOpPos = i
+        Break
+      Endif
+      Dim ch As String = Mid(sLine, i, 1)
+      If ch = "=" Or ch = "~" Or ch = ">" Or ch = "<" Then
+        sOp = ch
+        iOpPos = i
+        Break
+      Endif
+    Next
+    If sOp <> "" And iOpPos > 1 Then
+      Dim c As New Collection
+      c["field"] = Trim(Left(sLine, iOpPos - 1))
+      c["op"] = sOp
+      c["value"] = Trim(Mid(sLine, iOpPos + Len(sOp)))
+      aOut.Add(c)
+    Endif
+    Endif
+  Next
+  Return aOut
+End
+
+' ---------------------------------------------------- saved searches/reports
+Public Function ListSearches(iFile As Integer) As Variant[]
+  Return Data.Rows("SELECT id, file_id, name, criteria FROM _searches WHERE file_id=" &
+                   Data.I(iFile) & " ORDER BY name COLLATE NOCASE")
+End
+
+Public Function SaveSearch(iFile As Integer, sName As String, aCriteria As Variant[]) As Integer
+  LastError = ""
+  sName = Trim(sName)
+  If sName = "" Then
+    LastError = "Please give the search a name."
+    Return -1
+  Endif
+  Dim cOld As Collection = Data.OneRow(
+    "SELECT id FROM _searches WHERE file_id=" & Data.I(iFile) &
+    " AND name=" & Data.Q(sName) & " COLLATE NOCASE")
+  If cOld <> Null Then
+    Data.Exec("UPDATE _searches SET criteria=" & Data.Q(CriteriaToText(aCriteria)) &
+              " WHERE id=" & Data.I(IV(cOld, "id")))
+    Return IV(cOld, "id")
+  Endif
+  Data.Exec("INSERT INTO _searches (file_id, name, criteria) VALUES (" &
+            Data.I(iFile) & ", " & Data.Q(sName) & ", " &
+            Data.Q(CriteriaToText(aCriteria)) & ")")
+  Return Data.LastId()
+Catch
+  LastError = "Could not save search: " & Error.Text
+  Return -1
+End
+
+Public Function DeleteSearch(iSearch As Integer) As String
+  Data.Exec("DELETE FROM _searches WHERE id=" & Data.I(iSearch))
+  Return ""
+Catch
+  Return "Could not delete search: " & Error.Text
+End
+
+Public Function ListReports(iFile As Integer) As Variant[]
+  Return Data.Rows("SELECT id, file_id, name, definition FROM _reports WHERE file_id=" &
+                   Data.I(iFile) & " ORDER BY name COLLATE NOCASE")
+End
+
+Public Function SaveReport(iFile As Integer, sName As String, cDef As Collection) As Integer
+  LastError = ""
+  sName = Trim(sName)
+  If sName = "" Then
+    LastError = "Please give the report a name."
+    Return -1
+  Endif
+  Dim sDef As String = SerializeReportDef(cDef)
+  Dim cOld As Collection = Data.OneRow(
+    "SELECT id FROM _reports WHERE file_id=" & Data.I(iFile) &
+    " AND name=" & Data.Q(sName) & " COLLATE NOCASE")
+  If cOld <> Null Then
+    Data.Exec("UPDATE _reports SET definition=" & Data.Q(sDef) &
+              " WHERE id=" & Data.I(IV(cOld, "id")))
+    Return IV(cOld, "id")
+  Endif
+  Data.Exec("INSERT INTO _reports (file_id, name, definition) VALUES (" &
+            Data.I(iFile) & ", " & Data.Q(sName) & ", " & Data.Q(sDef) & ")")
+  Return Data.LastId()
+Catch
+  LastError = "Could not save report: " & Error.Text
+  Return -1
+End
+
+Public Function DeleteReport(iReport As Integer) As String
+  Data.Exec("DELETE FROM _reports WHERE id=" & Data.I(iReport))
+  Return ""
+Catch
+  Return "Could not delete report: " & Error.Text
+End
+
+' Report definition text form (for _reports):
+'   title=... / fields=A,B,C / group=Field / sort=Field:asc|desc /
+'   totals=A,B
+Public Function SerializeReportDef(cDef As Collection) As String
+  Dim aFields As String[] = cDef["fields"]
+  Dim aTotals As String[] = cDef["totals"]
+  Dim sDef As String = "title=" & S(cDef, "title") & "\n"
+  sDef &= "fields=" & aFields.Join(",") & "\n"
+  sDef &= "group=" & S(cDef, "group") & "\n"
+  sDef &= "sort=" & S(cDef, "sort") & ":" & If(IV(cDef, "desc") <> 0, "desc", "asc") & "\n"
+  sDef &= "totals=" & aTotals.Join(",")
+  Return sDef
+End
+
+Public Function ParseReportDef(sText As String) As Collection
+  Dim o As New Collection
+  o["title"] = ""
+  o["fields"] = New String[]
+  o["group"] = ""
+  o["sort"] = ""
+  o["desc"] = 0
+  o["totals"] = New String[]
+  Dim aLines As String[] = Split(Replace(sText, "\r\n", "\n"), "\n")
+  Dim sLine As String
+  For Each sLine In aLines
+    Dim iEq As Integer = InStr(sLine, "=")
+    If iEq > 0 Then
+    Dim sKey As String = Lower(Trim(Left(sLine, iEq - 1)))
+    Dim sVal As String = Trim(Mid(sLine, iEq + 1))
+    Select sKey
+      Case "title"
+        o["title"] = sVal
+      Case "fields"
+        If sVal <> "" Then o["fields"] = Split(sVal, ",")
+      Case "group"
+        o["group"] = sVal
+      Case "sort"
+        Dim iColon As Integer = RInStr(sVal, ":")
+        If iColon > 0 Then
+          o["sort"] = Trim(Left(sVal, iColon - 1))
+          o["desc"] = If(Lower(Trim(Mid(sVal, iColon + 1))) = "desc", 1, 0)
+        Else
+          o["sort"] = sVal
+        Endif
+      Case "totals"
+        If sVal <> "" Then o["totals"] = Split(sVal, ",")
+    End Select
+    Endif
+  Next
+  Return o
+End
+
+' ------------------------------------------------------------------ report
+Private Function PadRight(s As String, iW As Integer) As String
+  If Len(s) >= iW Then Return Left(s, iW)
+  Return s & String(iW - Len(s), " ")
+End
+
+Private Function PadLeft(s As String, iW As Integer) As String
+  If Len(s) >= iW Then Return s
+  Return String(iW - Len(s), " ") & s
+End
+
+' Build a report. cDef: title, fields (String[]), group, sort, desc,
+' totals (String[] of numeric/money field names). aRecords = Null for
+' all records of the file, else the record set to report on.
+' Returns Collection: lines (String[] plain-text preview/print),
+' rows (Variant[] of String[] for CSV: header, data, subtotal rows
+' labelled "Subtotal: <group>", grand-total row "GRAND TOTAL"),
+' count, grandTotals (Collection field -> Float), subtotals
+' (Collection group value -> Collection field -> Float).
+Public Function BuildReport(iFile As Integer, cDef As Collection, Optional aRecords As Variant[] = Null) As Collection
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim aWant As String[] = cDef["fields"]
+  Dim aTotals As String[] = cDef["totals"]
+  Dim sGroup As String = S(cDef, "group")
+  Dim sSort As String = S(cDef, "sort")
+  Dim bDesc As Boolean = IV(cDef, "desc") <> 0
+  Dim sTitle As String = S(cDef, "title")
+  If sTitle = "" Then
+    Dim cFile As Collection = GetFile(iFile)
+    sTitle = If(cFile = Null, "Report", S(cFile, "name"))
+  Endif
+  ' resolve report columns (skip unknown names)
+  Dim aCols As New Variant[]
+  Dim sName As String
+  For Each sName In aWant
+    Dim cF As Collection = FieldByName(aFields, Trim(sName))
+    If cF <> Null Then aCols.Add(cF)
+  Next
+  If aCols.Count = 0 Then aCols = aFields
+  Dim cGroupField As Collection = FieldByName(aFields, sGroup)
+  If cGroupField = Null Then sGroup = ""
+  If aRecords = Null Then aRecords = ListRecords(iFile)
+  SortRecords(aRecords, aFields, sSort, bDesc, sGroup)
+
+  ' totals bookkeeping
+  Dim cGrand As New Collection
+  Dim cSubs As New Collection
+  Dim sT As String
+  For Each sT In aTotals
+    cGrand[sT] = 0.0
+  Next
+
+  ' first pass: display rows + widths + sums
+  Dim aRows As New Variant[]
+  Dim aHeader As New String[]
+  Dim aWidths As New Integer[]
+  Dim cCol As Collection
+  For Each cCol In aCols
+    aHeader.Add(FieldLabel(cCol))
+    aWidths.Add(Len(FieldLabel(cCol)))
+  Next
+  aRows.Add(aHeader)
+  Dim aDataRows As New Variant[]   ' parallel to aRecords, String[]
+  Dim cRec As Collection
+  For Each cRec In aRecords
+    Dim aRow As New String[]
+    Dim i As Integer = 0
+    For Each cCol In aCols
+      Dim sDisp As String = DisplayValue(cCol, GetCI(cRec, S(cCol, "name")))
+      aRow.Add(sDisp)
+      If Len(sDisp) > aWidths[i] Then aWidths[i] = Min(42, Len(sDisp))
+      i += 1
+    Next
+    aDataRows.Add(aRow)
+    Dim sGv As String = If(sGroup = "", "", GetCI(cRec, sGroup))
+    If sGv = "" Then sGv = "(blank)"
+    If sGroup <> "" And Not cSubs.Exist(sGv) Then
+      Dim cSub As New Collection
+      For Each sT In aTotals
+        cSub[sT] = 0.0
+      Next
+      cSubs[sGv] = cSub
+    Endif
+    For Each sT In aTotals
+      Dim fV As Float = ParseNumberVal(GetCI(cRec, sT))
+      cGrand[sT] = F(cGrand, sT) + fV
+      If sGroup <> "" Then
+        Dim cSub2 As Collection = cSubs[sGv]
+        cSub2[sT] = F(cSub2, sT) + fV
+      Endif
+    Next
+  Next
+
+  ' text lines + structured rows, with grouping
+  Dim aLines As New String[]
+  aLines.Add(sTitle)
+  aLines.Add(Format(Now, "yyyy-mm-dd") & "   Records: " & Str(aRecords.Count))
+  aLines.Add("")
+  Dim sHead As String = ""
+  Dim i2 As Integer = 0
+  For Each cCol In aCols
+    If sHead <> "" Then sHead &= "  "
+    If IsNumericType(S(cCol, "type")) Then
+      sHead &= PadLeft(FieldLabel(cCol), aWidths[i2])
+    Else
+      sHead &= PadRight(FieldLabel(cCol), aWidths[i2])
+    Endif
+    i2 += 1
+  Next
+  aLines.Add(sHead)
+  aLines.Add(String(Len(sHead), "-"))
+
+  Dim sCurGroup As String = Chr(1) & "none"
+  Dim iRec As Integer
+  For iRec = 0 To aRecords.Count - 1
+    cRec = aRecords[iRec]
+    If sGroup <> "" Then
+      Dim sGv2 As String = GetCI(cRec, sGroup)
+      If sGv2 <> sCurGroup Then
+        If sCurGroup <> Chr(1) & "none" And aTotals.Count > 0 Then
+          AddTotalRow(aLines, aRows, aCols, aWidths, aTotals,
+                      cSubs[SubKey(sCurGroup)], "Subtotal: " & GroupDisplay(cGroupField, sCurGroup))
+        Endif
+        sCurGroup = sGv2
+        aLines.Add("")
+        aLines.Add(FieldLabel(cGroupField) & ": " & GroupDisplay(cGroupField, sGv2))
+      Endif
+    Endif
+    Dim aRow2 As String[] = aDataRows[iRec]
+    aRows.Add(aRow2)
+    Dim sLine As String = ""
+    Dim i3 As Integer = 0
+    For Each cCol In aCols
+      If sLine <> "" Then sLine &= "  "
+      If IsNumericType(S(cCol, "type")) Then
+        sLine &= PadLeft(aRow2[i3], aWidths[i3])
+      Else
+        sLine &= PadRight(aRow2[i3], aWidths[i3])
+      Endif
+      i3 += 1
+    Next
+    aLines.Add(sLine)
+  Next
+  If sGroup <> "" And aRecords.Count > 0 And aTotals.Count > 0 Then
+    AddTotalRow(aLines, aRows, aCols, aWidths, aTotals,
+                cSubs[SubKey(sCurGroup)], "Subtotal: " & GroupDisplay(cGroupField, sCurGroup))
+  Endif
+  If aTotals.Count > 0 Then
+    aLines.Add(String(Len(sHead), "-"))
+    AddTotalRow(aLines, aRows, aCols, aWidths, aTotals, cGrand, "GRAND TOTAL")
+  Endif
+  aLines.Add("")
+  aLines.Add("Records: " & Str(aRecords.Count))
+
+  Dim o As New Collection
+  o["lines"] = aLines
+  o["rows"] = aRows
+  o["count"] = aRecords.Count
+  o["grandTotals"] = cGrand
+  o["subtotals"] = cSubs
+  Return o
+End
+
+Private Function SubKey(sGroupVal As String) As String
+  Return If(sGroupVal = "", "(blank)", sGroupVal)
+End
+
+Private Function GroupDisplay(cGroupField As Collection, sVal As String) As String
+  If Trim(sVal) = "" Then Return "(blank)"
+  Return DisplayValue(cGroupField, sVal)
+End
+
+Private Sub AddTotalRow(aLines As String[], aRows As Variant[], aCols As Variant[], aWidths As Integer[], aTotals As String[], cSums As Collection, sLabel As String)
+  Dim aRow As New String[]
+  Dim sLine As String = ""
+  Dim i As Integer = 0
+  Dim cCol As Collection
+  For Each cCol In aCols
+    Dim sCell As String = ""
+    If i = 0 Then sCell = sLabel
+    Dim sT As String
+    For Each sT In aTotals
+      If Lower(sT) = Lower(S(cCol, "name")) Then
+        sCell = DisplayValue(cCol, NumStr(F(cSums, sT)))
+      Endif
+    Next
+    aRow.Add(sCell)
+    If sLine <> "" Then sLine &= "  "
+    If IsNumericType(S(cCol, "type")) And i > 0 Then
+      sLine &= PadLeft(sCell, aWidths[i])
+    Else
+      sLine &= PadRight(sCell, Max(aWidths[i], Len(sCell)))
+    Endif
+    i += 1
+  Next
+  aRows.Add(aRow)
+  aLines.Add(sLine)
+End
+
+' --------------------------------------------------------------------- CSV
+Public Function CsvEscape(s As String) As String
+  If InStr(s, ",") > 0 Or InStr(s, "\"") > 0 Or InStr(s, "\n") > 0 Or
+     InStr(s, "\r") > 0 Then
+    Return "\"" & Replace(s, "\"", "\"\"") & "\""
+  Endif
+  Return s
+End
+
+Public Function RowsToCsv(aRows As Variant[]) As String
+  Dim aLines As New String[]
+  Dim aRow As String[]
+  For Each aRow In aRows
+    Dim aEsc As New String[]
+    Dim sCell As String
+    For Each sCell In aRow
+      aEsc.Add(CsvEscape(sCell))
+    Next
+    aLines.Add(aEsc.Join(","))
+  Next
+  Return aLines.Join("\r\n") & "\r\n"
+End
+
+' Export a file as CSV: header row of field names, calculated fields
+' included. Money as plain 2-decimal, yesno as Yes/No (both re-import).
+Public Function ExportCsv(iFile As Integer, Optional aRecords As Variant[] = Null) As String
+  Dim aFields As Variant[] = ListFields(iFile)
+  If aRecords = Null Then aRecords = ListRecords(iFile)
+  Dim aRows As New Variant[]
+  Dim aHeader As New String[]
+  Dim c As Collection
+  For Each c In aFields
+    aHeader.Add(S(c, "name"))
+  Next
+  aRows.Add(aHeader)
+  Dim cRec As Collection
+  For Each cRec In aRecords
+    Dim aRow As New String[]
+    For Each c In aFields
+      Dim sVal As String = GetCI(cRec, S(c, "name"))
+      Select S(c, "type")
+        Case "money"
+          If sVal <> "" Then sVal = Format(ParseNumberVal(sVal), "0.00")
+        Case "yesno"
+          If sVal <> "" Then sVal = If(sVal = "1", "Yes", "No")
+      End Select
+      aRow.Add(sVal)
+    Next
+    aRows.Add(aRow)
+  Next
+  Return RowsToCsv(aRows)
+End
+
+' Parse CSV text (quoted fields, doubled quotes, commas and newlines
+' inside quotes, CRLF or LF). Returns Variant[] of String[].
+Public Function ParseCsv(sText As String) As Variant[]
+  Dim aRows As New Variant[]
+  Dim aRow As New String[]
+  Dim sCell As String = ""
+  Dim bQuoted As Boolean = False
+  Dim bCellStarted As Boolean = False
+  Dim i As Integer = 1, iLen As Integer = Len(sText)
+  While i <= iLen
+    Dim ch As String = Mid(sText, i, 1)
+    If bQuoted Then
+      If ch = "\"" Then
+        If i < iLen And Mid(sText, i + 1, 1) = "\"" Then
+          sCell &= "\""
+          i += 2
+        Else
+          bQuoted = False
+          i += 1
+        Endif
+      Else
+        sCell &= ch
+        i += 1
+      Endif
+    Else If ch = "\"" And Not bCellStarted Then
+      bQuoted = True
+      bCellStarted = True
+      i += 1
+    Else If ch = "," Then
+      aRow.Add(sCell)
+      sCell = ""
+      bCellStarted = False
+      i += 1
+    Else If ch = "\r" Or ch = "\n" Then
+      If ch = "\r" And i < iLen And Mid(sText, i + 1, 1) = "\n" Then i += 1
+      i += 1
+      aRow.Add(sCell)
+      sCell = ""
+      bCellStarted = False
+      aRows.Add(aRow)
+      aRow = New String[]
+    Else
+      sCell &= ch
+      bCellStarted = True
+      i += 1
+    Endif
+  Wend
+  If bCellStarted Or sCell <> "" Or aRow.Count > 0 Then
+    aRow.Add(sCell)
+    aRows.Add(aRow)
+  Endif
+  Return aRows
+End
+
+' Import CSV into a file. Header row maps by field name
+' (case-insensitive); unknown and calculated columns are ignored.
+' Returns Collection: imported, skipped, errors (String[]).
+Public Function ImportCsv(iFile As Integer, sText As String) As Collection
+  Dim o As New Collection
+  o["imported"] = 0
+  o["skipped"] = 0
+  Dim aErrors As New String[]
+  o["errors"] = aErrors
+  Dim aFields As Variant[] = ListFields(iFile)
+  Dim aRows As Variant[] = ParseCsv(sText)
+  If aRows.Count = 0 Then
+    aErrors.Add("The CSV file is empty.")
+    Return o
+  Endif
+  Dim aHeader As String[] = aRows[0]
+  Dim aColField As New Variant[]   ' field Collection or Null per column
+  Dim iMatched As Integer = 0
+  Dim sH As String
+  For Each sH In aHeader
+    Dim cF As Collection = FieldByName(aFields, Trim(sH))
+    If cF <> Null And IsCalculated(cF) Then cF = Null
+    If cF <> Null Then iMatched += 1
+    aColField.Add(cF)
+  Next
+  If iMatched = 0 Then
+    aErrors.Add("No CSV column matches a field name in this file. " &
+                "The first row must hold field names.")
+    o["skipped"] = aRows.Count - 1
+    Return o
+  Endif
+  Dim iRow As Integer
+  For iRow = 1 To aRows.Count - 1
+    Dim aCells As String[] = aRows[iRow]
+    Dim bBlank As Boolean = True
+    Dim sCell As String
+    For Each sCell In aCells
+      If Trim(sCell) <> "" Then bBlank = False
+    Next
+    If Not bBlank Then
+    Dim cVals As New Collection
+    Dim iCol As Integer
+    For iCol = 0 To Min(aCells.Count, aColField.Count) - 1
+      If aColField[iCol] <> Null Then
+        cVals[S(aColField[iCol], "name")] = aCells[iCol]
+      Endif
+    Next
+    Dim iId As Integer = InsertRecord(iFile, cVals)
+    If iId < 0 Then
+      o["skipped"] = IV(o, "skipped") + 1
+      aErrors.Add("Row " & Str(iRow + 1) & ": " & LastError)
+    Else
+      o["imported"] = IV(o, "imported") + 1
+    Endif
+    Endif
+  Next
+  Return o
+End
+
+' --------------------------------------------------------------- demo seed
+Private Function MkField(sName As String, sLabel As String, sType As String, iX As Integer, iY As Integer, iW As Integer) As Collection
+  Dim c As New Collection
+  c["name"] = sName
+  c["label"] = sLabel
+  c["type"] = sType
+  c["pos_x"] = iX
+  c["pos_y"] = iY
+  c["width"] = iW
+  c["required"] = 0
+  c["default_value"] = ""
+  c["validation"] = ""
+  c["formula"] = ""
+  c["indexed"] = 0
+  c["seq"] = 0
+  Return c
+End
+
+Private Sub SeedRecord(iFile As Integer, aPairs As String[])
+  Dim c As New Collection
+  Dim i As Integer
+  For i = 0 To aPairs.Count - 2 Step 2
+    c[aPairs[i]] = aPairs[i + 1]
+  Next
+  If InsertRecord(iFile, c) < 0 Then Error.Raise("Demo seed: " & LastError)
+End
+
+' Fictional demo data: Inventory (with calculated Value and one item
+' below its reorder level) and Contacts, one saved search, one saved
+' report. Only call on an empty database. Returns "" or an error.
+Public Function SeedDemo() As String
+  If ListFiles().Count > 0 Then Return "This database already has files; demo not added."
+  Dim iInv As Integer = CreateFile("Inventory")
+  If iInv < 0 Then Return LastError
+  Dim c As Collection
+  c = MkField("Item", "Item", "text", 0, 0, 34)
+  c["required"] = 1
+  c["indexed"] = 1
+  AddField(iInv, c)
+  c = MkField("Category", "Category", "text", 0, 1, 20)
+  c["validation"] = "list:Hardware|Software|Supplies|Furniture"
+  AddField(iInv, c)
+  c = MkField("Qty", "Qty on hand", "number", 0, 2, 12)
+  c["validation"] = "range:0:"
+  c["default_value"] = "0"
+  AddField(iInv, c)
+  c = MkField("Price", "Price each", "money", 48, 2, 14)
+  c["validation"] = "range:0:"
+  AddField(iInv, c)
+  c = MkField("Reorder", "Reorder at", "number", 0, 3, 12)
+  c["validation"] = "range:0:"
+  AddField(iInv, c)
+  c = MkField("Value", "Stock value", "money", 48, 3, 14)
+  c["formula"] = "Qty * Price"
+  AddField(iInv, c)
+  c = MkField("Notes", "Notes", "memo", 0, 4, 64)
+  AddField(iInv, c)
+
+  SeedRecord(iInv, ["Item", "USB-C Cable 6ft", "Category", "Hardware", "Qty", "40",
+                    "Price", "8.50", "Reorder", "10", "Notes", "Braided, black"])
+  SeedRecord(iInv, ["Item", "Wireless Mouse", "Category", "Hardware", "Qty", "25",
+                    "Price", "19.99", "Reorder", "5", "Notes", "2.4 GHz with USB receiver"])
+  SeedRecord(iInv, ["Item", "Laptop Stand", "Category", "Hardware", "Qty", "12",
+                    "Price", "34.50", "Reorder", "4", "Notes", "Aluminum, adjustable"])
+  SeedRecord(iInv, ["Item", "Antivirus License", "Category", "Software", "Qty", "15",
+                    "Price", "49.00", "Reorder", "5", "Notes", "1-year, 1 PC"])
+  SeedRecord(iInv, ["Item", "Office Suite License", "Category", "Software", "Qty", "6",
+                    "Price", "129.99", "Reorder", "2", "Notes", "Perpetual, 1 PC"])
+  SeedRecord(iInv, ["Item", "Copy Paper (case)", "Category", "Supplies", "Qty", "3",
+                    "Price", "42.75", "Reorder", "6", "Notes", "10 reams - below reorder level!"])
+  SeedRecord(iInv, ["Item", "Toner Cartridge TN-760", "Category", "Supplies", "Qty", "9",
+                    "Price", "58.20", "Reorder", "4", "Notes", "High yield"])
+  SeedRecord(iInv, ["Item", "Desk Chair", "Category", "Furniture", "Qty", "4",
+                    "Price", "149.00", "Reorder", "2", "Notes", "Mesh back"])
+
+  Dim iCon As Integer = CreateFile("Contacts")
+  If iCon < 0 Then Return LastError
+  c = MkField("Name", "Name", "text", 0, 0, 34)
+  c["required"] = 1
+  c["indexed"] = 1
+  AddField(iCon, c)
+  c = MkField("Phone", "Phone", "text", 0, 1, 20)
+  AddField(iCon, c)
+  c = MkField("Email", "Email", "text", 48, 1, 34)
+  AddField(iCon, c)
+  c = MkField("City", "City", "text", 0, 2, 24)
+  AddField(iCon, c)
+  c = MkField("Customer", "Customer?", "yesno", 48, 2, 6)
+  AddField(iCon, c)
+  c = MkField("Since", "Customer since", "date", 0, 3, 12)
+  AddField(iCon, c)
+  c = MkField("Notes", "Notes", "memo", 0, 4, 64)
+  AddField(iCon, c)
+
+  SeedRecord(iCon, ["Name", "Alice Johnson", "Phone", "(217) 555-0111",
+                    "Email", "alice@example.com", "City", "Charleston",
+                    "Customer", "1", "Since", "2021-03-15",
+                    "Notes", "Prefers morning appointments."])
+  SeedRecord(iCon, ["Name", "Bob Martinez", "Phone", "(217) 555-0122",
+                    "Email", "bob@example.com", "City", "Mattoon",
+                    "Customer", "1", "Since", "2022-07-01",
+                    "Notes", "Two laptops, one printer."])
+  SeedRecord(iCon, ["Name", "Carol Nguyen", "Phone", "(217) 555-0133",
+                    "Email", "carol@example.com", "City", "Charleston",
+                    "Customer", "0", "Since", "",
+                    "Notes", "Asked about a new desktop."])
+  SeedRecord(iCon, ["Name", "Dan O'Brien", "Phone", "(217) 555-0144",
+                    "Email", "dan@example.com", "City", "Effingham",
+                    "Customer", "1", "Since", "2019-11-20",
+                    "Notes", "Small office, 4 PCs."])
+  SeedRecord(iCon, ["Name", "Eve Thompson", "Phone", "(217) 555-0155",
+                    "Email", "eve@example.com", "City", "Charleston",
+                    "Customer", "1", "Since", "2024-01-10",
+                    "Notes", ""])
+  SeedRecord(iCon, ["Name", "Frank Wright", "Phone", "(217) 555-0166",
+                    "Email", "frank@example.com", "City", "Decatur",
+                    "Customer", "0", "Since", "",
+                    "Notes", "Met at the county fair."])
+
+  ' one saved search, one saved report
+  Dim cCrit As New Collection
+  cCrit["field"] = "Category"
+  cCrit["op"] = "="
+  cCrit["value"] = "Hardware"
+  Dim aCrit As New Variant[]
+  aCrit.Add(cCrit)
+  SaveSearch(iInv, "Hardware items", aCrit)
+  Dim cDef As New Collection
+  cDef["title"] = "Inventory by Category"
+  cDef["fields"] = ["Item", "Category", "Qty", "Price", "Value"]
+  cDef["group"] = "Category"
+  cDef["sort"] = "Item"
+  cDef["desc"] = 0
+  cDef["totals"] = ["Value"]
+  SaveReport(iInv, "Inventory by Category", cDef)
+  Return ""
+Catch
+  Return "Demo seed failed: " & Error.Text
+End
+
+' --------------------------------------------------------------- templates
+' The 15 ready-made templates live in Templates.TEMPLATE_TEXT (the
+' canonical infofile-templates.txt, identical in the Windows version).
+' Template x/y are card column/row: column 0 -> pos_x 0, column 1 ->
+' pos_x 48 (label above input), pos_y = row. List-validation options
+' are ';'-separated in the template file, stored as 'list:a|b|c'.
+
+Private Function ParseTemplates() As Variant[]
+  Dim aOut As New Variant[]
+  Dim cCur As Collection = Null
+  Dim aLines As String[] = Split(Templates.TEMPLATE_TEXT, "\n")
+  Dim sLine As String
+  For Each sLine In aLines
+    sLine = Trim(sLine)
+    If sLine = "" Or Left(sLine, 1) = "#" Then
+      ' comment / blank
+    Else If Left(sLine, 9) = "TEMPLATE|" Then
+      Dim aP As String[] = Split(sLine, "|")
+      cCur = New Collection
+      cCur["name"] = aP[1]
+      cCur["description"] = If(aP.Count > 2, aP[2], "")
+      cCur["fields"] = New Variant[]
+      cCur["samples"] = New Variant[]
+      cCur["reports"] = New Variant[]
+      aOut.Add(cCur)
+    Else If cCur <> Null And Left(sLine, 6) = "FIELD|" Then
+      Dim aF As String[] = Split(sLine, "|")
+      ' FIELD|name|label|type|x|y|width|required|default|validation|formula|indexed
+      Dim cDef As New Collection
+      cDef["name"] = aF[1]
+      cDef["label"] = aF[2]
+      cDef["type"] = aF[3]
+      cDef["pos_x"] = CInt(Val(aF[4])) * 48
+      cDef["pos_y"] = CInt(Val(aF[5]))
+      cDef["width"] = CInt(Val(aF[6]))
+      cDef["required"] = CInt(Val(aF[7]))
+      cDef["default_value"] = aF[8]
+      Dim sVal As String = aF[9]
+      If Left(Lower(sVal), 5) = "list:" Then
+        sVal = "list:" & Replace(Mid(sVal, 6), ";", "|")
+      Endif
+      cDef["validation"] = sVal
+      cDef["formula"] = aF[10]
+      cDef["indexed"] = CInt(Val(aF[11]))
+      cDef["seq"] = 0
+      Dim aFields As Variant[] = cCur["fields"]
+      aFields.Add(cDef)
+    Else If cCur <> Null And Left(sLine, 7) = "SAMPLE|" Then
+      Dim aSamples As Variant[] = cCur["samples"]
+      aSamples.Add(Split(Mid(sLine, 8), "|"))
+    Else If cCur <> Null And Left(sLine, 7) = "REPORT|" Then
+      ' REPORT|name|title|fields|group|sort|totals
+      Dim aR As String[] = Split(sLine, "|")
+      Dim cRep As New Collection
+      cRep["name"] = aR[1]
+      Dim cDef2 As New Collection
+      cDef2["title"] = aR[2]
+      If Trim(aR[3]) = "" Then
+        cDef2["fields"] = New String[]
+      Else
+        cDef2["fields"] = Split(aR[3], ",")
+      Endif
+      cDef2["group"] = aR[4]
+      Dim sSort As String = aR[5]
+      Dim iColon As Integer = RInStr(sSort, ":")
+      If iColon > 0 Then
+        cDef2["sort"] = Left(sSort, iColon - 1)
+        cDef2["desc"] = If(Lower(Mid(sSort, iColon + 1)) = "desc", 1, 0)
+      Else
+        cDef2["sort"] = sSort
+        cDef2["desc"] = 0
+      Endif
+      If aR.Count > 6 And Trim(aR[6]) <> "" Then
+        cDef2["totals"] = Split(aR[6], ",")
+      Else
+        cDef2["totals"] = New String[]
+      Endif
+      cRep["def"] = cDef2
+      Dim aReports As Variant[] = cCur["reports"]
+      aReports.Add(cRep)
+    Endif
+  Next
+  Return aOut
+End
+
+' Available templates: Variant[] of Collection {name, description}.
+Public Function ListTemplates() As Variant[]
+  Dim aOut As New Variant[]
+  Dim c As Collection
+  For Each c In ParseTemplates()
+    Dim o As New Collection
+    o["name"] = S(c, "name")
+    o["description"] = S(c, "description")
+    aOut.Add(o)
+  Next
+  Return aOut
+End
+
+' Create a new file from a template, with its fields, two fictional
+' sample records and saved report(s). sFileName "" = template name.
+' Returns the new file id or -1 (LastError set).
+Public Function CreateFileFromTemplate(sTemplateName As String, Optional sFileName As String = "") As Integer
+  LastError = ""
+  Dim cTpl As Collection = Null
+  Dim c As Collection
+  For Each c In ParseTemplates()
+    If Lower(S(c, "name")) = Lower(Trim(sTemplateName)) Then cTpl = c
+  Next
+  If cTpl = Null Then
+    LastError = "No template named '" & sTemplateName & "'."
+    Return -1
+  Endif
+  If Trim(sFileName) = "" Then sFileName = S(cTpl, "name")
+  Dim iFile As Integer = CreateFile(sFileName)
+  If iFile < 0 Then Return -1
+  Dim aStoredNames As New String[]
+  Dim cDef As Collection
+  Dim aTplFields As Variant[] = cTpl["fields"]
+  For Each cDef In aTplFields
+    If AddField(iFile, cDef) < 0 Then
+      Dim sErr As String = LastError
+      DeleteFile(iFile)
+      LastError = "Template '" & S(cTpl, "name") & "': " & sErr
+      Return -1
+    Endif
+    If Trim(S(cDef, "formula")) = "" Then aStoredNames.Add(S(cDef, "name"))
+  Next
+  Dim aSample As String[]
+  Dim aSamples As Variant[] = cTpl["samples"]
+  For Each aSample In aSamples
+    Dim cVals As New Collection
+    Dim i As Integer
+    For i = 0 To Min(aSample.Count, aStoredNames.Count) - 1
+      cVals[aStoredNames[i]] = aSample[i]
+    Next
+    If InsertRecord(iFile, cVals) < 0 Then
+      Dim sErr2 As String = LastError
+      DeleteFile(iFile)
+      LastError = "Template '" & S(cTpl, "name") & "' sample: " & sErr2
+      Return -1
+    Endif
+  Next
+  Dim cRep As Collection
+  Dim aReports As Variant[] = cTpl["reports"]
+  For Each cRep In aReports
+    SaveReport(iFile, S(cRep, "name"), cRep["def"])
+  Next
+  Return iFile
+End

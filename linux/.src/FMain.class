@@ -1,0 +1,1324 @@
+' Gambas class file
+' InfoFile — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under MIT and Apache-2.0; see LICENSE-MIT and
+' LICENSE-APACHE.
+' FMain - InfoFile main window. The layout lives in FMain.form
+' (designer-built: file list + Records | Design Form | Search |
+' Reports tabs): open it in the Gambas IDE and rearrange controls as
+' you like. This class only holds behaviour. The record card, search
+' card and design preview render fields dynamically at their pos_x /
+' pos_y (label above input, x in characters, y in rows) - those
+' controls are created in code because the fields are user-designed.
+' All data access and rules go through Data.module / Logic.module
+' (GUI-free, unit-tested in tests/). Non-visual objects created in
+' code: the Printer and one Timer (screenshot mode).
+'
+' Command line:
+'   infofile [datafile.db]        open that database
+'   infofile --demo <path>        write demo database to <path>, exit
+'   infofile --demo=<path>        same
+'   infofile FILE --tab=N --screenshot=OUT.png   (verification hook)
+'   infofile FILE --templates --screenshot=OUT.png (template picker)
+'   infofile FILE --report-pdf=OUT.pdf  print first saved report to PDF
+
+Private prn As Printer
+Private tmrShot As Timer
+Private sShotPath As String = ""
+Private bShotTemplates As Boolean = False
+Private bPreviewReport As Boolean = False
+Private aPrintLines As String[]
+
+Private aFileIds As Integer[]
+Private iCurFile As Integer = 0
+Private aCurFields As Variant[]
+Private aCurRecords As Variant[]
+Private iCurPos As Integer = -1
+Private iEditId As Integer = 0
+Private bDirty As Boolean = False
+Private bLoading As Boolean = False
+Private aCardInputs As Variant[]
+Private aSearchOps As Variant[]
+Private aSearchInputs As Variant[]
+Private aFieldIds As Integer[]
+Private iDesignField As Integer = 0
+Private aSearchIds As Integer[]
+Private aReportIds As Integer[]
+
+Private Const CHAR_W As Integer = 8
+Private Const ROW_H As Integer = 48
+
+Public Sub _new()
+  prn = New Printer As "prn"
+  tmrShot = New Timer As "tmrShot"
+  tmrShot.Delay = 1000
+  aCurFields = New Variant[]
+  aCurRecords = New Variant[]
+  aCardInputs = New Variant[]
+  aSearchOps = New Variant[]
+  aSearchInputs = New Variant[]
+End
+
+' ---------------------------------------------------------------- startup
+Public Sub Form_Open()
+  Dim sDbArg As String = "", sDemo As String = "", sReportPdf As String = "", sFileArg As String = ""
+  Dim iTab As Integer = 0, i As Integer
+  For i = 1 To Application.Args.Count - 1
+    Dim sArg As String = Application.Args[i]
+    If sArg = "--demo" And i < Application.Args.Count - 1 Then
+      sDemo = Application.Args[i + 1]
+      i += 1
+    Else If Left(sArg, 7) = "--demo=" Then
+      sDemo = Mid(sArg, 8)
+    Else If Left(sArg, 12) = "--seed-demo=" Then
+      sDemo = Mid(sArg, 13)
+    Else If Left(sArg, 6) = "--tab=" Then
+      iTab = CInt(Val(Mid(sArg, 7)))
+    Else If Left(sArg, 13) = "--screenshot=" Then
+      sShotPath = Mid(sArg, 14)
+    Else If sArg = "--templates" Then
+      bShotTemplates = True
+    Else If Left(sArg, 7) = "--file=" Then
+      sFileArg = Mid(sArg, 8)
+    Else If sArg = "--preview-report" Then
+      bPreviewReport = True
+    Else If Left(sArg, 13) = "--report-pdf=" Then
+      sReportPdf = Mid(sArg, 14)
+    Else If Left(sArg, 2) <> "--" Then
+      sDbArg = sArg
+    Endif
+  Next
+
+  If sDemo <> "" Then
+    Dim sErr As String = Data.OpenDb(sDemo)
+    If sErr <> "" Then
+      Print "demo failed: " & sErr
+      Quit
+    Endif
+    If Logic.ListFiles().Count = 0 Then
+      sErr = Logic.SeedDemo()
+      If sErr <> "" Then
+        Print "demo failed: " & sErr
+      Else
+        Print "demo database written: " & sDemo
+      Endif
+    Else
+      Print "demo database already has files, left unchanged: " & sDemo
+    Endif
+    Data.CloseDb()
+    Quit
+  Endif
+
+  Dim sPath As String = ResolveDbPath(sDbArg)
+  Dim sOpenErr As String = Data.OpenDb(sPath)
+  If sOpenErr <> "" Then
+    Message.Error(sOpenErr)
+    lblStatus.Text = sOpenErr
+    Return
+  Endif
+
+  cmbFldType.List = Split(Logic.FIELD_TYPES, ",")
+  cmbFldType.Index = 0
+  spnX.MinValue = 0
+  spnX.MaxValue = 120
+  spnY.MinValue = 0
+  spnY.MaxValue = 60
+  spnWidth.MinValue = 1
+  spnWidth.MaxValue = 120
+  chkBrowse.Value = True
+  txtDesignHint.Text =
+    "Name: letters/digits/underscore, used in formulas.\n" &
+    "Validation: range:min:max or list:a|b|c\n" &
+    "Formula makes a calculated field, e.g. Qty * Price or\n" &
+    "IF(Period=\"Monthly\", Cost*12, Cost)\n" &
+    "Functions: ABS, ROUND, MIN, MAX, IF.\n" &
+    "Column x: 0 = left, 48 = right. Row y: 0,1,2..."
+
+  RefreshFiles(0)
+  If sFileArg <> "" Then
+    Dim cF As Collection = Logic.FileByName(sFileArg)
+    If cF <> Null Then
+      lstFiles.Index = aFileIds.Find(Logic.IV(cF, "id"))
+      SelectFile(Logic.IV(cF, "id"))
+    Endif
+  Endif
+  tabs.Index = Max(0, Min(3, iTab))
+  If bPreviewReport And lstReports.Count > 0 Then
+    lstReports.Index = 0
+    btnLoadReport_Click()
+  Endif
+  If sReportPdf <> "" Then
+    PrintFirstReportPdf(sReportPdf)
+    Quit
+  Endif
+  If sShotPath <> "" Then tmrShot.Start()
+End
+
+Public Sub tmrShot_Timer()
+  tmrShot.Stop()
+  If bShotTemplates Then
+    Dim f As New FTemplate
+    f.Show()
+    Wait 0.6
+  Endif
+  Dim p As Picture = Desktop.Screenshot()
+  p.Save(sShotPath)
+  Print "screenshot ", Me.W, "x", Me.H, " -> ", sShotPath
+  Flush
+  Quit
+End
+
+' Database choice: explicit argument; else infofile.db beside the
+' program if one is already there; else ~/infofile-data/infofile.db.
+Private Function ResolveDbPath(sArg As String) As String
+  If sArg <> "" Then Return sArg
+  Dim sBeside As String = Application.Path &/ "infofile.db"
+  If Exist(sBeside) Then Return sBeside
+  Return User.Home &/ "infofile-data" &/ "infofile.db"
+End
+
+Private Sub Status(sMsg As String)
+  lblStatus.Text = " " & sMsg
+End
+
+Private Sub UpdateStatus()
+  Dim s As String = Data.DbPath
+  If iCurFile > 0 Then
+    Dim c As Collection = Logic.GetFile(iCurFile)
+    If c <> Null Then
+      s &= "   |   " & Logic.S(c, "name") & ": " &
+           Str(Logic.RecordCount(iCurFile)) & " record(s)"
+      If aCurRecords.Count <> Logic.RecordCount(iCurFile) Then
+        s &= " (" & Str(aCurRecords.Count) & " in current set)"
+      Endif
+    Endif
+  Endif
+  Status(s)
+  Me.Text = "InfoFile  [" & Data.DbPath & "]"
+End
+
+' ------------------------------------------------------------------- files
+Private Sub RefreshFiles(iSelectId As Integer)
+  Dim aFiles As Variant[] = Logic.ListFiles()
+  aFileIds = New Integer[]
+  lstFiles.Clear()
+  Dim c As Collection
+  For Each c In aFiles
+    lstFiles.Add(Logic.S(c, "name"))
+    aFileIds.Add(Logic.IV(c, "id"))
+  Next
+  If aFiles.Count = 0 Then
+    iCurFile = 0
+    aCurFields = New Variant[]
+    aCurRecords = New Variant[]
+    iCurPos = -1
+    RenderCard(panCard, aCurFields, Null, False)
+    RefreshBrowse()
+    RefreshDesign()
+    RefreshSearchCard()
+    RefreshReportsTab()
+    UpdateStatus()
+    Status("No files yet. Use 'New from template...' for a ready-made " &
+           "design, or 'New file...' to design your own.  [" & Data.DbPath & "]")
+    Return
+  Endif
+  Dim iIdx As Integer = aFileIds.Find(iSelectId)
+  If iIdx < 0 Then iIdx = 0
+  lstFiles.Index = iIdx
+  SelectFile(aFileIds[iIdx])
+End
+
+Private Sub SelectFile(iFile As Integer)
+  iCurFile = iFile
+  aCurFields = Logic.ListFields(iCurFile)
+  RefreshSortCombo()
+  ReloadRecords(0)
+  RefreshDesign()
+  RefreshSearchCard()
+  RefreshSavedSearches()
+  RefreshReportsTab()
+  RefreshSavedReports()
+  UpdateStatus()
+End
+
+Public Sub lstFiles_Click()
+  Dim i As Integer = lstFiles.Index
+  If i < 0 Or i >= aFileIds.Count Then Return
+  If aFileIds[i] = iCurFile Then Return
+  If Not ConfirmDiscard() Then
+    lstFiles.Index = aFileIds.Find(iCurFile)
+    Return
+  Endif
+  SelectFile(aFileIds[i])
+End
+
+Public Sub btnNewFile_Click()
+  Dim f As New FPrompt
+  f.Setup("Name for the new file (e.g. Inventory, Contacts, Books):", "",
+          "New file")
+  f.ShowModal()
+  If Not f.Accepted Then Return
+  Dim iId As Integer = Logic.CreateFile(f.Value)
+  If iId < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  RefreshFiles(iId)
+  tabs.Index = 1
+  Status("File '" & Trim(f.Value) & "' created. Add fields on the Design Form tab, " &
+         "or use Auto-layout after adding them.")
+End
+
+Public Sub btnNewTemplate_Click()
+  Dim f As New FTemplate
+  f.ShowModal()
+  If Not f.Accepted Then Return
+  Dim iId As Integer = Logic.CreateFileFromTemplate(f.TemplateName, f.FileName)
+  If iId < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  RefreshFiles(iId)
+  tabs.Index = 0
+  Status("File '" & f.FileName & "' created from the " & f.TemplateName &
+         " template, with sample records and report(s).")
+End
+
+Public Sub mnuNewTemplate_Click()
+  btnNewTemplate_Click()
+End
+
+Public Sub btnDeleteFile_Click()
+  If iCurFile <= 0 Then Return
+  Dim c As Collection = Logic.GetFile(iCurFile)
+  If Message.Question("Delete file '" & Logic.S(c, "name") & "' and ALL its " &
+                      Str(Logic.RecordCount(iCurFile)) & " record(s)?",
+                      "Delete", "Cancel") <> 1 Then Return
+  Dim sErr As String = Logic.DeleteFile(iCurFile)
+  If sErr <> "" Then
+    Message.Warning(sErr)
+    Return
+  Endif
+  RefreshFiles(0)
+End
+
+' ------------------------------------------------------------- card render
+' Render fields on a panel at pos_x (characters) / pos_y (rows),
+' label above input. Returns the input controls parallel to aFields
+' (Null entries when bPreview). cRec = values or Null for blank.
+Private Function RenderCard(pan As Panel, aFields As Variant[], cRec As Collection, bPreview As Boolean) As Variant[]
+  While pan.Children.Count > 0
+    pan.Children[0].Delete()
+  Wend
+  Dim aInputs As New Variant[]
+  Dim iMaxX As Integer = 400, iMaxY As Integer = 120
+  Dim c As Collection
+  For Each c In aFields
+    Dim iX As Integer = 8 + Logic.IV(c, "pos_x") * CHAR_W
+    Dim iY As Integer = 6 + Logic.IV(c, "pos_y") * ROW_H
+    Dim iW As Integer = Max(48, Logic.IV(c, "width") * CHAR_W)
+    Dim sName As String = Logic.S(c, "name")
+    Dim sVal As String = If(cRec = Null, "", Logic.GetCI(cRec, sName))
+    Dim lbl As New Label(pan)
+    lbl.Move(iX, iY, Max(iW, 140), 16)
+    lbl.Text = Logic.FieldLabel(c) & If(Logic.IV(c, "required") <> 0, " *", "")
+    If Logic.IsCalculated(c) Then lbl.Text &= "  (calculated)"
+    Dim ctl As Control
+    If Logic.S(c, "type") = "yesno" And Not Logic.IsCalculated(c) Then
+      Dim chk As New CheckBox(pan) As "cardCheck"
+      chk.Move(iX, iY + 17, 60, 24)
+      chk.Text = "Yes"
+      chk.Value = (sVal = "1")
+      ctl = chk
+    Else If Logic.S(c, "type") = "memo" And Not Logic.IsCalculated(c) Then
+      Dim ta As New TextArea(pan) As "cardInput"
+      ta.Move(iX, iY + 17, iW, 72)
+      ta.Text = sVal
+      ctl = ta
+    Else
+      Dim tb As New TextBox(pan) As "cardInput"
+      tb.Move(iX, iY + 17, iW, 27)
+      If Logic.IsCalculated(c) Then
+        tb.ReadOnly = True
+        tb.Background = &HE8E8D8&
+        Dim sErr As String = ""
+        If cRec <> Null And cRec.Exist("_errors") Then
+          Dim cErrs As Collection = cRec["_errors"]
+          If cErrs.Exist(sName) Then sErr = CStr(cErrs[sName])
+        Endif
+        If sErr <> "" Then
+          tb.Text = "Error"
+          tb.ToolTip = sErr
+        Else
+          tb.Text = Logic.DisplayValue(c, sVal)
+        Endif
+      Else
+        tb.Text = sVal
+        If Logic.S(c, "type") = "date" Then tb.ToolTip = "Date as YYYY-MM-DD"
+      Endif
+      ctl = tb
+    Endif
+    ctl.Tag = sName
+    If bPreview Then ctl.Enabled = False
+    aInputs.Add(ctl)
+    iMaxX = Max(iMaxX, iX + iW + 16)
+    iMaxY = Max(iMaxY, iY + ROW_H + If(Logic.S(c, "type") = "memo", 44, 8))
+  Next
+  If aFields.Count = 0 Then
+    Dim lblNone As New Label(pan)
+    lblNone.Move(12, 12, 560, 20)
+    lblNone.Text = "No fields yet - design this file on the Design Form tab."
+  Endif
+  pan.Resize(iMaxX, iMaxY)
+  Return aInputs
+End
+
+Private Function CardValues() As Collection
+  Dim cVals As New Collection
+  Dim i As Integer
+  For i = 0 To aCurFields.Count - 1
+    Dim c As Collection = aCurFields[i]
+    If Logic.IsCalculated(c) Then
+      ' not entered
+    Else If Logic.S(c, "type") = "yesno" Then
+      Dim chk As CheckBox = aCardInputs[i]
+      cVals[Logic.S(c, "name")] = If(chk.Value, "1", "0")
+    Else If Logic.S(c, "type") = "memo" Then
+      Dim ta As TextArea = aCardInputs[i]
+      cVals[Logic.S(c, "name")] = ta.Text
+    Else
+      Dim tb As TextBox = aCardInputs[i]
+      cVals[Logic.S(c, "name")] = tb.Text
+    Endif
+  Next
+  Return cVals
+End
+
+' Live-recompute calculated boxes from what's typed (not saved yet).
+Private Sub RefreshCalculated()
+  If bLoading Then Return
+  Dim cVals As Collection = CardValues()
+  Logic.ComputeCalculated(aCurFields, cVals)
+  bLoading = True
+  Dim i As Integer
+  For i = 0 To aCurFields.Count - 1
+    Dim c As Collection = aCurFields[i]
+    If Logic.IsCalculated(c) Then
+      Dim tb As TextBox = aCardInputs[i]
+      Dim sErr As String = ""
+      If cVals.Exist("_errors") Then
+        Dim cErrs As Collection = cVals["_errors"]
+        If cErrs.Exist(Logic.S(c, "name")) Then sErr = CStr(cErrs[Logic.S(c, "name")])
+      Endif
+      If sErr <> "" Then
+        tb.Text = "Error"
+        tb.ToolTip = sErr
+      Else
+        tb.Text = Logic.DisplayValue(c, Logic.S(cVals, Logic.S(c, "name")))
+        tb.ToolTip = ""
+      Endif
+    Endif
+  Next
+  bLoading = False
+End
+
+Public Sub cardInput_Change()
+  If bLoading Then Return
+  bDirty = True
+  RefreshCalculated()
+End
+
+Public Sub cardCheck_Click()
+  If bLoading Then Return
+  bDirty = True
+  RefreshCalculated()
+End
+
+' ----------------------------------------------------------------- records
+Private Sub RefreshSortCombo()
+  Dim aNames As New String[]
+  aNames.Add("(record order)")
+  Dim c As Collection
+  For Each c In aCurFields
+    aNames.Add(Logic.S(c, "name"))
+  Next
+  cmbSort.List = aNames
+  cmbSort.Index = 0
+End
+
+Private Function SortField() As String
+  If cmbSort.Index <= 0 Then Return ""
+  Return cmbSort.Text
+End
+
+' Reload the current record set (all records, sorted) and show one.
+Private Sub ReloadRecords(iKeepId As Integer)
+  aCurRecords = Logic.ListRecords(iCurFile, SortField(), chkDesc.Value)
+  ShowRecordSet(iKeepId)
+End
+
+Private Sub ShowRecordSet(iKeepId As Integer)
+  RefreshBrowse()
+  Dim iPos As Integer = 0
+  If iKeepId > 0 Then
+    Dim i As Integer
+    For i = 0 To aCurRecords.Count - 1
+      If Logic.IV(aCurRecords[i], "_id") = iKeepId Then iPos = i
+    Next
+  Endif
+  If aCurRecords.Count = 0 Then
+    iCurPos = -1
+    iEditId = 0
+    bLoading = True
+    aCardInputs = RenderCard(panCard, aCurFields, Null, False)
+    bLoading = False
+    lblRecPos.Text = "No records"
+  Else
+    ShowRecord(iPos)
+  Endif
+  bDirty = False
+  UpdateStatus()
+End
+
+Private Sub ShowRecord(iPos As Integer)
+  If iPos < 0 Or iPos >= aCurRecords.Count Then Return
+  iCurPos = iPos
+  Dim cRec As Collection = aCurRecords[iPos]
+  iEditId = Logic.IV(cRec, "_id")
+  bLoading = True
+  aCardInputs = RenderCard(panCard, aCurFields, cRec, False)
+  bLoading = False
+  bDirty = False
+  lblRecPos.Text = "Record " & Str(iPos + 1) & " of " & Str(aCurRecords.Count)
+  If tvBrowse.Rows.Count > iPos Then tvBrowse.Row = iPos
+End
+
+Private Sub RefreshBrowse()
+  tvBrowse.Visible = chkBrowse.Value
+  Dim aCols As New String[]
+  Dim c As Collection
+  For Each c In aCurFields
+    aCols.Add(Logic.FieldLabel(c))
+  Next
+  tvBrowse.Columns.Count = Max(1, aCols.Count)
+  Dim j As Integer
+  For j = 0 To aCols.Count - 1
+    tvBrowse.Columns[j].Text = aCols[j]
+    tvBrowse.Columns[j].Width = Max(70, Logic.IV(aCurFields[j], "width") * CHAR_W)
+  Next
+  tvBrowse.Rows.Count = aCurRecords.Count
+  Dim i As Integer
+  For i = 0 To aCurRecords.Count - 1
+    For j = 0 To aCols.Count - 1
+      tvBrowse[i, j].Text = Logic.DisplayValue(aCurFields[j],
+        Logic.GetCI(aCurRecords[i], Logic.S(aCurFields[j], "name")))
+    Next
+  Next
+End
+
+Public Sub chkBrowse_Click()
+  RefreshBrowse()
+End
+
+Public Sub cmbSort_Click()
+  If iCurFile > 0 Then ReloadRecords(iEditId)
+End
+
+Public Sub chkDesc_Click()
+  If iCurFile > 0 Then ReloadRecords(iEditId)
+End
+
+Public Sub tvBrowse_Click()
+  If tvBrowse.Row >= 0 And tvBrowse.Row <> iCurPos Then
+    If ConfirmDiscard() Then ShowRecord(tvBrowse.Row)
+  Endif
+End
+
+' True if it's OK to leave the current card (saved or discarded).
+Private Function ConfirmDiscard() As Boolean
+  If Not bDirty Then Return True
+  Dim iAns As Integer = Message.Question(
+    "This record has unsaved changes.", "Save", "Discard", "Cancel")
+  If iAns = 1 Then Return SaveCurrent()
+  Return iAns = 2
+End
+
+Private Sub GoToRecord(iPos As Integer)
+  If aCurRecords.Count = 0 Then Return
+  iPos = Max(0, Min(aCurRecords.Count - 1, iPos))
+  If iPos = iCurPos Then Return
+  If ConfirmDiscard() Then ShowRecord(iPos)
+End
+
+Public Sub btnFirst_Click()
+  GoToRecord(0)
+End
+
+Public Sub btnPrev_Click()
+  GoToRecord(iCurPos - 1)
+End
+
+Public Sub btnNext_Click()
+  GoToRecord(iCurPos + 1)
+End
+
+Public Sub btnLast_Click()
+  GoToRecord(aCurRecords.Count - 1)
+End
+
+Public Sub btnNewRec_Click()
+  If iCurFile <= 0 Then Return
+  If Not ConfirmDiscard() Then Return
+  iEditId = 0
+  iCurPos = -1
+  Dim cBlank As New Collection
+  Dim c As Collection
+  For Each c In aCurFields
+    If Not Logic.IsCalculated(c) And Trim(Logic.S(c, "default_value")) <> "" Then
+      cBlank[Logic.S(c, "name")] = Logic.S(c, "default_value")
+    Endif
+  Next
+  Logic.ComputeCalculated(aCurFields, cBlank)
+  bLoading = True
+  aCardInputs = RenderCard(panCard, aCurFields, cBlank, False)
+  bLoading = False
+  bDirty = True
+  lblRecPos.Text = "New record (not saved)"
+  If aCardInputs.Count > 0 Then
+    Dim ctl As Control = aCardInputs[0]
+    ctl.SetFocus()
+  Endif
+End
+
+Private Function SaveCurrent() As Boolean
+  If iCurFile <= 0 Then Return False
+  Dim cVals As Collection = CardValues()
+  If iEditId = 0 Then
+    Dim iId As Integer = Logic.InsertRecord(iCurFile, cVals)
+    If iId < 0 Then
+      Message.Warning(Logic.LastError)
+      Return False
+    Endif
+    bDirty = False
+    ReloadRecords(iId)
+    Status("Record saved.")
+    Return True
+  Else
+    Dim sErr As String = Logic.UpdateRecord(iCurFile, iEditId, cVals)
+    If sErr <> "" Then
+      Message.Warning(sErr)
+      Return False
+    Endif
+    bDirty = False
+    ReloadRecords(iEditId)
+    Status("Record saved.")
+    Return True
+  Endif
+End
+
+Public Sub btnSaveRec_Click()
+  SaveCurrent()
+End
+
+Public Sub btnDupRec_Click()
+  If iCurFile <= 0 Or iEditId = 0 Then
+    Message.Info("Open a saved record first, then Duplicate copies it as a new record.")
+    Return
+  Endif
+  If Not ConfirmDiscard() Then Return
+  Dim cVals As Collection = CardValues()
+  iEditId = 0
+  iCurPos = -1
+  bLoading = True
+  aCardInputs = RenderCard(panCard, aCurFields, cVals, False)
+  bLoading = False
+  bDirty = True
+  lblRecPos.Text = "New record (copy, not saved)"
+  Status("Copy ready - change what you need, then Save.")
+End
+
+Public Sub btnDeleteRec_Click()
+  If iCurFile <= 0 Or iEditId = 0 Then Return
+  If Message.Question("Delete this record?", "Delete", "Cancel") <> 1 Then Return
+  Dim sErr As String = Logic.DeleteRecord(iCurFile, iEditId)
+  If sErr <> "" Then
+    Message.Warning(sErr)
+    Return
+  Endif
+  bDirty = False
+  ReloadRecords(0)
+  Status("Record deleted.")
+End
+
+' ------------------------------------------------------------------ design
+Private Sub RefreshDesign()
+  aFieldIds = New Integer[]
+  lstFields.Clear()
+  Dim c As Collection
+  For Each c In aCurFields
+    Dim sLine As String = Logic.S(c, "name") & " (" & Logic.S(c, "type")
+    If Logic.IsCalculated(c) Then sLine &= ", calculated"
+    sLine &= ")"
+    lstFields.Add(sLine)
+    aFieldIds.Add(Logic.IV(c, "id"))
+  Next
+  If aFieldIds.Count > 0 Then
+    Dim iIdx As Integer = aFieldIds.Find(iDesignField)
+    If iIdx < 0 Then iIdx = 0
+    lstFields.Index = iIdx
+    LoadFieldProps(aFieldIds[iIdx])
+  Else
+    iDesignField = 0
+    ClearFieldProps()
+  Endif
+  RefreshPreview()
+End
+
+Private Sub RefreshPreview()
+  Dim cRec As Collection = Null
+  If aCurRecords.Count > 0 Then cRec = aCurRecords[0]
+  RenderCard(panPreview, aCurFields, cRec, True)
+End
+
+Private Sub ClearFieldProps()
+  txtFldLabel.Text = ""
+  txtFldName.Text = ""
+  cmbFldType.Index = 0
+  spnX.Value = 0
+  spnY.Value = aCurFields.Count
+  spnWidth.Value = 28
+  chkRequired.Value = False
+  txtFldDefault.Text = ""
+  txtFldValidation.Text = ""
+  txtFldFormula.Text = ""
+  chkIndexed.Value = False
+End
+
+Private Sub LoadFieldProps(iField As Integer)
+  Dim c As Collection = Logic.GetField(iField)
+  If c = Null Then Return
+  iDesignField = iField
+  txtFldLabel.Text = Logic.S(c, "label")
+  txtFldName.Text = Logic.S(c, "name")
+  Dim iType As Integer = Split(Logic.FIELD_TYPES, ",").Find(Logic.S(c, "type"))
+  cmbFldType.Index = Max(0, iType)
+  spnX.Value = Logic.IV(c, "pos_x")
+  spnY.Value = Logic.IV(c, "pos_y")
+  spnWidth.Value = Logic.IV(c, "width")
+  chkRequired.Value = Logic.IV(c, "required") <> 0
+  txtFldDefault.Text = Logic.S(c, "default_value")
+  txtFldValidation.Text = Logic.S(c, "validation")
+  txtFldFormula.Text = Logic.S(c, "formula")
+  chkIndexed.Value = Logic.IV(c, "indexed") <> 0
+End
+
+Public Sub lstFields_Click()
+  Dim i As Integer = lstFields.Index
+  If i >= 0 And i < aFieldIds.Count Then LoadFieldProps(aFieldIds[i])
+End
+
+Private Function FieldPropsFromEditor() As Collection
+  Dim c As New Collection
+  c["label"] = Trim(txtFldLabel.Text)
+  c["name"] = Trim(txtFldName.Text)
+  c["type"] = cmbFldType.Text
+  c["pos_x"] = spnX.Value
+  c["pos_y"] = spnY.Value
+  c["width"] = spnWidth.Value
+  c["required"] = If(chkRequired.Value, 1, 0)
+  c["default_value"] = txtFldDefault.Text
+  c["validation"] = Trim(txtFldValidation.Text)
+  c["formula"] = Trim(txtFldFormula.Text)
+  c["indexed"] = If(chkIndexed.Value, 1, 0)
+  c["seq"] = 0
+  Return c
+End
+
+Public Sub btnAddField_Click()
+  If iCurFile <= 0 Then
+    Message.Info("Create or pick a file first.")
+    Return
+  Endif
+  iDesignField = 0
+  lstFields.Index = -1
+  ClearFieldProps()
+  txtFldName.SetFocus()
+  Status("Fill in the new field, then Save field. Tip: column 0 = left, " &
+         "48 = right; rows go 0, 1, 2...")
+End
+
+Public Sub btnSaveField_Click()
+  If iCurFile <= 0 Then Return
+  Dim cDef As Collection = FieldPropsFromEditor()
+  If Logic.S(cDef, "label") = "" Then cDef["label"] = Logic.S(cDef, "name")
+  If iDesignField = 0 Then
+    Dim iId As Integer = Logic.AddField(iCurFile, cDef)
+    If iId < 0 Then
+      Message.Warning(Logic.LastError)
+      Return
+    Endif
+    iDesignField = iId
+    Status("Field '" & Logic.S(cDef, "name") & "' added.")
+  Else
+    Dim sErr As String = Logic.UpdateField(iDesignField, cDef)
+    If sErr <> "" Then
+      Message.Warning(sErr)
+      Return
+    Endif
+    Status("Field '" & Logic.S(cDef, "name") & "' saved.")
+  Endif
+  aCurFields = Logic.ListFields(iCurFile)
+  RefreshSortCombo()
+  ReloadRecords(iEditId)
+  RefreshDesign()
+  RefreshSearchCard()
+  RefreshReportsTab()
+End
+
+Public Sub btnDeleteField_Click()
+  If iDesignField = 0 Then
+    Message.Info("Pick a field first.")
+    Return
+  Endif
+  Dim c As Collection = Logic.GetField(iDesignField)
+  If Message.Question("Delete field '" & Logic.S(c, "name") &
+                      "'? Its data in existing records will no longer show.",
+                      "Delete", "Cancel") <> 1 Then Return
+  Dim sErr As String = Logic.DeleteField(iDesignField)
+  If sErr <> "" Then
+    Message.Warning(sErr)
+    Return
+  Endif
+  iDesignField = 0
+  aCurFields = Logic.ListFields(iCurFile)
+  RefreshSortCombo()
+  ReloadRecords(iEditId)
+  RefreshDesign()
+  RefreshSearchCard()
+  RefreshReportsTab()
+End
+
+Public Sub btnAutoLayout_Click()
+  If iCurFile <= 0 Then Return
+  Dim sErr As String = Logic.AutoLayout(iCurFile)
+  If sErr <> "" Then
+    Message.Warning(sErr)
+    Return
+  Endif
+  aCurFields = Logic.ListFields(iCurFile)
+  ReloadRecords(iEditId)
+  RefreshDesign()
+  RefreshSearchCard()
+  Status("Card auto-laid-out: fields stacked in order.")
+End
+
+' ------------------------------------------------------------------ search
+Private Sub RefreshSearchCard()
+  While panSearch.Children.Count > 0
+    panSearch.Children[0].Delete()
+  Wend
+  aSearchOps = New Variant[]
+  aSearchInputs = New Variant[]
+  Dim iMaxX As Integer = 400, iMaxY As Integer = 120
+  Dim c As Collection
+  For Each c In aCurFields
+    Dim iX As Integer = 8 + Logic.IV(c, "pos_x") * CHAR_W
+    Dim iY As Integer = 6 + Logic.IV(c, "pos_y") * ROW_H
+    Dim iW As Integer = Max(48, Logic.IV(c, "width") * CHAR_W)
+    Dim lbl As New Label(panSearch)
+    lbl.Move(iX, iY, Max(iW, 140), 16)
+    lbl.Text = Logic.FieldLabel(c)
+    Dim cmb As New ComboBox(panSearch)
+    cmb.Move(iX, iY + 17, 54, 27)
+    cmb.ReadOnly = True
+    cmb.List = Split("= ~ > < >= <= <>", " ")
+    Dim sType As String = Logic.S(c, "type")
+    If sType = "text" Or sType = "memo" Then
+      cmb.Index = 1   ' contains, the friendly default for text
+    Else
+      cmb.Index = 0
+    Endif
+    Dim tb As New TextBox(panSearch)
+    tb.Move(iX + 58, iY + 17, Max(40, iW - 58), 27)
+    If sType = "yesno" Then tb.ToolTip = "Yes or No"
+    If sType = "date" Then tb.ToolTip = "Date as YYYY-MM-DD"
+    aSearchOps.Add(cmb)
+    aSearchInputs.Add(tb)
+    iMaxX = Max(iMaxX, iX + iW + 16)
+    iMaxY = Max(iMaxY, iY + ROW_H + 8)
+  Next
+  panSearch.Resize(iMaxX, iMaxY)
+  lblSearchCount.Text = ""
+End
+
+Private Function SearchCriteria() As Variant[]
+  Dim aCrit As New Variant[]
+  Dim i As Integer
+  For i = 0 To aCurFields.Count - 1
+    Dim tb As TextBox = aSearchInputs[i]
+    If Trim(tb.Text) <> "" Then
+      Dim cmb As ComboBox = aSearchOps[i]
+      Dim c As New Collection
+      c["field"] = Logic.S(aCurFields[i], "name")
+      c["op"] = cmb.Text
+      c["value"] = Trim(tb.Text)
+      aCrit.Add(c)
+    Endif
+  Next
+  Return aCrit
+End
+
+Private Sub RunSearch(aCrit As Variant[])
+  If iCurFile <= 0 Then Return
+  If Not ConfirmDiscard() Then Return
+  aCurRecords = Logic.SearchRecords(iCurFile, aCrit, SortField(), chkDesc.Value)
+  ShowRecordSet(0)
+  lblSearchCount.Text = Str(aCurRecords.Count) & " record(s) found"
+  Status("Search: " & Str(aCurRecords.Count) & " record(s) found. " &
+         "They are now the current set on the Records tab.")
+End
+
+Public Sub btnFind_Click()
+  RunSearch(SearchCriteria())
+End
+
+Public Sub btnClearSearch_Click()
+  RefreshSearchCard()
+  If iCurFile > 0 Then ReloadRecords(iEditId)
+  lblSearchCount.Text = ""
+End
+
+Private Sub RefreshSavedSearches()
+  aSearchIds = New Integer[]
+  lstSearches.Clear()
+  If iCurFile <= 0 Then Return
+  Dim c As Collection
+  For Each c In Logic.ListSearches(iCurFile)
+    lstSearches.Add(Logic.S(c, "name"))
+    aSearchIds.Add(Logic.IV(c, "id"))
+  Next
+End
+
+Public Sub btnSaveSearch_Click()
+  If iCurFile <= 0 Then Return
+  Dim sName As String = Trim(txtSearchName.Text)
+  If sName = "" Then
+    Message.Info("Type a name for this search first.")
+    Return
+  Endif
+  If Logic.SaveSearch(iCurFile, sName, SearchCriteria()) < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  RefreshSavedSearches()
+  Status("Search '" & sName & "' saved.")
+End
+
+Public Sub btnLoadSearch_Click()
+  Dim i As Integer = lstSearches.Index
+  If i < 0 Or i >= aSearchIds.Count Then
+    Message.Info("Pick a saved search first.")
+    Return
+  Endif
+  Dim c As Collection
+  For Each c In Logic.ListSearches(iCurFile)
+    If Logic.IV(c, "id") = aSearchIds[i] Then
+      txtSearchName.Text = Logic.S(c, "name")
+      ' reflect criteria on the search card, then find
+      RefreshSearchCard()
+      Dim aCrit As Variant[] = Logic.ParseCriteriaText(Logic.S(c, "criteria"))
+      Dim cCrit As Collection
+      For Each cCrit In aCrit
+        Dim j As Integer
+        For j = 0 To aCurFields.Count - 1
+          If Lower(Logic.S(aCurFields[j], "name")) = Lower(Logic.S(cCrit, "field")) Then
+            Dim cmb As ComboBox = aSearchOps[j]
+            Dim tb As TextBox = aSearchInputs[j]
+            cmb.Index = Max(0, Split("= ~ > < >= <= <>", " ").Find(Logic.S(cCrit, "op")))
+            tb.Text = Logic.S(cCrit, "value")
+          Endif
+        Next
+      Next
+      RunSearch(aCrit)
+      Return
+    Endif
+  Next
+End
+
+Public Sub btnDeleteSearch_Click()
+  Dim i As Integer = lstSearches.Index
+  If i < 0 Or i >= aSearchIds.Count Then Return
+  Logic.DeleteSearch(aSearchIds[i])
+  RefreshSavedSearches()
+End
+
+' ----------------------------------------------------------------- reports
+Private Sub RefreshReportsTab()
+  lstRepChosen.Clear()
+  lstRepAvail.Clear()
+  lstRepTotals.Clear()
+  Dim aNames As New String[]
+  aNames.Add("(none)")
+  Dim c As Collection
+  For Each c In aCurFields
+    lstRepAvail.Add(Logic.S(c, "name"))
+    aNames.Add(Logic.S(c, "name"))
+    If Logic.IsNumericType(Logic.S(c, "type")) Then
+      lstRepTotals.Add("[ ] " & Logic.S(c, "name"))
+    Endif
+  Next
+  cmbRepGroup.List = aNames
+  cmbRepGroup.Index = 0
+  cmbRepSort.List = aNames
+  cmbRepSort.Index = 0
+  chkRepDesc.Value = False
+  If iCurFile > 0 Then
+    Dim cFile As Collection = Logic.GetFile(iCurFile)
+    txtRepTitle.Text = If(cFile = Null, "", Logic.S(cFile, "name"))
+  Endif
+  txtRepPreview.Text = ""
+End
+
+Private Function ListItems(lst As ListBox) As String[]
+  Dim aOut As New String[]
+  Dim i As Integer
+  For i = 0 To lst.Count - 1
+    aOut.Add(lst[i].Text)
+  Next
+  Return aOut
+End
+
+Public Sub btnRepAdd_Click()
+  Dim i As Integer = lstRepAvail.Index
+  If i < 0 Then Return
+  Dim sName As String = lstRepAvail[i].Text
+  If ListItems(lstRepChosen).Find(sName) >= 0 Then Return
+  lstRepChosen.Add(sName)
+End
+
+Public Sub btnRepRemove_Click()
+  Dim i As Integer = lstRepChosen.Index
+  If i >= 0 Then lstRepChosen.Remove(i)
+End
+
+Public Sub btnRepUp_Click()
+  Dim i As Integer = lstRepChosen.Index
+  If i <= 0 Then Return
+  Dim aItems As String[] = ListItems(lstRepChosen)
+  Dim sTmp As String = aItems[i - 1]
+  aItems[i - 1] = aItems[i]
+  aItems[i] = sTmp
+  lstRepChosen.Clear()
+  Dim s As String
+  For Each s In aItems
+    lstRepChosen.Add(s)
+  Next
+  lstRepChosen.Index = i - 1
+End
+
+Public Sub btnRepDown_Click()
+  Dim i As Integer = lstRepChosen.Index
+  If i < 0 Or i >= lstRepChosen.Count - 1 Then Return
+  Dim aItems As String[] = ListItems(lstRepChosen)
+  Dim sTmp As String = aItems[i + 1]
+  aItems[i + 1] = aItems[i]
+  aItems[i] = sTmp
+  lstRepChosen.Clear()
+  Dim s As String
+  For Each s In aItems
+    lstRepChosen.Add(s)
+  Next
+  lstRepChosen.Index = i + 1
+End
+
+Public Sub lstRepTotals_Activate()
+  Dim i As Integer = lstRepTotals.Index
+  If i < 0 Then Return
+  Dim sLine As String = lstRepTotals[i].Text
+  If Left(sLine, 3) = "[x]" Then
+    lstRepTotals[i].Text = "[ ] " & Mid(sLine, 5)
+  Else
+    lstRepTotals[i].Text = "[x] " & Mid(sLine, 5)
+  Endif
+End
+
+Private Function ReportDefFromEditor() As Collection
+  Dim cDef As New Collection
+  cDef["title"] = Trim(txtRepTitle.Text)
+  Dim aChosen As String[] = ListItems(lstRepChosen)
+  If aChosen.Count = 0 Then
+    ' default: all fields in design order
+    Dim c As Collection
+    For Each c In aCurFields
+      aChosen.Add(Logic.S(c, "name"))
+    Next
+  Endif
+  cDef["fields"] = aChosen
+  cDef["group"] = If(cmbRepGroup.Index <= 0, "", cmbRepGroup.Text)
+  cDef["sort"] = If(cmbRepSort.Index <= 0, "", cmbRepSort.Text)
+  cDef["desc"] = If(chkRepDesc.Value, 1, 0)
+  Dim aTotals As New String[]
+  Dim sLine As String
+  For Each sLine In ListItems(lstRepTotals)
+    If Left(sLine, 3) = "[x]" Then aTotals.Add(Mid(sLine, 5))
+  Next
+  cDef["totals"] = aTotals
+  Return cDef
+End
+
+Private Function BuildCurrentReport() As Collection
+  ' report on the current record set (search results if searched)
+  Dim aRecs As New Variant[]
+  Dim c As Collection
+  For Each c In aCurRecords
+    aRecs.Add(c)
+  Next
+  Return Logic.BuildReport(iCurFile, ReportDefFromEditor(), aRecs)
+End
+
+Public Sub btnRepPreview_Click()
+  If iCurFile <= 0 Then Return
+  Dim cRep As Collection = BuildCurrentReport()
+  Dim aLines As String[] = cRep["lines"]
+  txtRepPreview.Text = aLines.Join("\n")
+  Status("Report preview: " & Str(Logic.IV(cRep, "count")) &
+         " record(s) from the current set. Double-click a Totals " &
+         "field to tick/untick it.")
+End
+
+Public Sub btnRepPrint_Click()
+  If iCurFile <= 0 Then Return
+  Dim cRep As Collection = BuildCurrentReport()
+  aPrintLines = cRep["lines"]
+  txtRepPreview.Text = aPrintLines.Join("\n")
+  prn.Orientation = Printer.Portrait
+  prn.Paper = Printer.Letter
+  Try prn.OutputFile = ""
+  prn.Print()
+End
+
+Public Sub btnRepCsv_Click()
+  If iCurFile <= 0 Then Return
+  Dim cRep As Collection = BuildCurrentReport()
+  Dialog.Title = "Export report to CSV"
+  Dialog.Filter = ["*.csv", "CSV files (*.csv)", "*.*", "All files"]
+  If Dialog.SaveFile() Then Return
+  File.Save(Dialog.Path, Logic.RowsToCsv(cRep["rows"]))
+  Status("Report CSV written: " & Dialog.Path)
+End
+
+Private Sub RefreshSavedReports()
+  aReportIds = New Integer[]
+  lstReports.Clear()
+  If iCurFile <= 0 Then Return
+  Dim c As Collection
+  For Each c In Logic.ListReports(iCurFile)
+    lstReports.Add(Logic.S(c, "name"))
+    aReportIds.Add(Logic.IV(c, "id"))
+  Next
+End
+
+Public Sub btnSaveReport_Click()
+  If iCurFile <= 0 Then Return
+  Dim sName As String = Trim(txtReportName.Text)
+  If sName = "" Then sName = Trim(txtRepTitle.Text)
+  If sName = "" Then
+    Message.Info("Type a report name (or title) first.")
+    Return
+  Endif
+  If Logic.SaveReport(iCurFile, sName, ReportDefFromEditor()) < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  txtReportName.Text = sName
+  RefreshSavedReports()
+  Status("Report '" & sName & "' saved.")
+End
+
+Public Sub btnLoadReport_Click()
+  Dim i As Integer = lstReports.Index
+  If i < 0 Or i >= aReportIds.Count Then
+    Message.Info("Pick a saved report first.")
+    Return
+  Endif
+  Dim c As Collection
+  For Each c In Logic.ListReports(iCurFile)
+    If Logic.IV(c, "id") = aReportIds[i] Then
+      txtReportName.Text = Logic.S(c, "name")
+      ApplyReportDef(Logic.ParseReportDef(Logic.S(c, "definition")))
+      btnRepPreview_Click()
+      Return
+    Endif
+  Next
+End
+
+Private Sub ApplyReportDef(cDef As Collection)
+  txtRepTitle.Text = Logic.S(cDef, "title")
+  lstRepChosen.Clear()
+  Dim aFields As String[] = cDef["fields"]
+  Dim sName As String
+  For Each sName In aFields
+    If Logic.FieldByName(aCurFields, Trim(sName)) <> Null Then
+      lstRepChosen.Add(Trim(sName))
+    Endif
+  Next
+  Dim aNames As String[] = cmbRepGroup.List
+  cmbRepGroup.Index = Max(0, aNames.Find(Logic.S(cDef, "group")))
+  cmbRepSort.Index = Max(0, aNames.Find(Logic.S(cDef, "sort")))
+  chkRepDesc.Value = Logic.IV(cDef, "desc") <> 0
+  Dim aTotals As String[] = cDef["totals"]
+  Dim i As Integer
+  For i = 0 To lstRepTotals.Count - 1
+    Dim sField As String = Mid(lstRepTotals[i].Text, 5)
+    Dim bTick As Boolean = False
+    Dim sT As String
+    For Each sT In aTotals
+      If Lower(Trim(sT)) = Lower(sField) Then bTick = True
+    Next
+    lstRepTotals[i].Text = If(bTick, "[x] ", "[ ] ") & sField
+  Next
+End
+
+Public Sub btnDeleteReport_Click()
+  Dim i As Integer = lstReports.Index
+  If i < 0 Or i >= aReportIds.Count Then Return
+  Logic.DeleteReport(aReportIds[i])
+  RefreshSavedReports()
+End
+
+' Verification hook: print the first saved report of the first file
+' that has one, to a PDF file.
+Private Sub PrintFirstReportPdf(sPath As String)
+  Dim cFile As Collection
+  For Each cFile In Logic.ListFiles()
+    Dim aReps As Variant[] = Logic.ListReports(Logic.IV(cFile, "id"))
+    If aReps.Count > 0 Then
+      Dim cDef As Collection = Logic.ParseReportDef(Logic.S(aReps[0], "definition"))
+      Dim cRep As Collection = Logic.BuildReport(Logic.IV(cFile, "id"), cDef)
+      aPrintLines = cRep["lines"]
+      prn.Orientation = Printer.Portrait
+      prn.Paper = Printer.Letter
+      Try prn.OutputFile = sPath
+      prn.Print()
+      Try prn.OutputFile = ""
+      Print "report pdf written: " & sPath
+      Return
+    Endif
+  Next
+  Print "no saved report found for --report-pdf"
+End
+
+Public Sub prn_Begin()
+  ' ~52 monospace lines per Letter page at the size used in prn_Draw
+  prn.Count = Max(1, CInt(Ceil(aPrintLines.Count / 52)))
+End
+
+Public Sub prn_Draw()
+  Paint.Brush = Paint.Color(&HFFFFFF&)
+  Paint.Rectangle(0, 0, Paint.W, Paint.H)
+  Paint.Fill()
+  Paint.Font = Font["Monospace,10"]
+  Paint.Brush = Paint.Color(&H000000&)
+  Dim fLineH As Float = Paint.Font.Height * 1.25
+  Dim iStart As Integer = (prn.Page - 1) * 52
+  Dim i As Integer
+  For i = 0 To 51
+    If iStart + i >= aPrintLines.Count Then Break
+    Paint.DrawText(aPrintLines[iStart + i], 48, 48 + i * fLineH,
+                   Paint.W - 96, fLineH, Align.Left)
+  Next
+End
+
+' ------------------------------------------------------------------- menus
+Public Sub mnuOpenDb_Click()
+  If Not ConfirmDiscard() Then Return
+  Dialog.Title = "Open InfoFile database"
+  Dialog.Filter = ["*.db", "InfoFile databases (*.db)", "*.*", "All files"]
+  If Dialog.OpenFile() Then Return
+  Dim sErr As String = Data.OpenDb(Dialog.Path)
+  If sErr <> "" Then
+    Message.Error(sErr)
+    Return
+  Endif
+  iCurFile = 0
+  iDesignField = 0
+  RefreshFiles(0)
+End
+
+Public Sub mnuBackup_Click()
+  Try BackupNow()
+  If Error Then Message.Warning("Backup failed: " & Error.Text)
+End
+
+Private Sub BackupNow()
+  Dim sDest As String = Data.BackupDb()
+  Message.Info("Backup written:\n" & sDest)
+  Status("Backup written: " & sDest)
+End
+
+Public Sub mnuExportCsv_Click()
+  If iCurFile <= 0 Then
+    Message.Info("Pick a file first.")
+    Return
+  Endif
+  Dim cFile As Collection = Logic.GetFile(iCurFile)
+  Dialog.Title = "Export " & Logic.S(cFile, "name") & " to CSV"
+  Dialog.Filter = ["*.csv", "CSV files (*.csv)", "*.*", "All files"]
+  If Dialog.SaveFile() Then Return
+  Dim aRecs As New Variant[]
+  Dim c As Collection
+  For Each c In aCurRecords
+    aRecs.Add(c)
+  Next
+  File.Save(Dialog.Path, Logic.ExportCsv(iCurFile, aRecs))
+  Status("Exported " & Str(aRecs.Count) & " record(s) to " & Dialog.Path)
+End
+
+Public Sub mnuImportCsv_Click()
+  If iCurFile <= 0 Then
+    Message.Info("Pick a file first. The CSV first row must hold field names.")
+    Return
+  Endif
+  Dialog.Title = "Import CSV into this file"
+  Dialog.Filter = ["*.csv", "CSV files (*.csv)", "*.*", "All files"]
+  If Dialog.OpenFile() Then Return
+  Dim sText As String = File.Load(Dialog.Path)
+  Dim cImp As Collection = Logic.ImportCsv(iCurFile, sText)
+  Dim sMsg As String = "Imported " & Str(Logic.IV(cImp, "imported")) &
+                       " record(s), skipped " & Str(Logic.IV(cImp, "skipped")) & "."
+  Dim aErrs As String[] = cImp["errors"]
+  If aErrs.Count > 0 Then
+    sMsg &= "\n\n" & aErrs.Join("\n")
+  Endif
+  Message.Info(sMsg)
+  ReloadRecords(iEditId)
+End
+
+Public Sub mnuExit_Click()
+  If ConfirmDiscard() Then Me.Close()
+End
+
+Public Sub Form_Close()
+  Data.CloseDb()
+End
+
+Public Sub mnuAbout_Click()
+  Message.Info(AboutText(), "OK")
+End
+
+Private Function AboutText() As String
+  Return "InfoFile 1.0\n" &
+    "Design your own record cards - the power of InfoStar with the " &
+    "ease of PFS:File and PFS:Report.\n\n" &
+    "Authors: Brett Bensley and Mark Bensley\n" &
+    "Dual-licensed under MIT and Apache-2.0.\n\n" &
+    "Files, fields (text, number, money, date, yes/no, memo), " &
+    "calculated fields with formulas, validation, search by example, " &
+    "grouped reports with subtotals, CSV import/export, and 15 " &
+    "ready-made templates (appliances, electronics, serial numbers, " &
+    "receipts, vinyl LPs, maintenance, and more).\n\n" &
+    "Your data lives in one SQLite file that also opens in the " &
+    "Windows version of InfoFile.\n\n" &
+    "Support our efforts with a contribution:\n" &
+    "Venmo @Brett-Bensley-2\n" &
+    "PayPal https://www.paypal.me/BrettBensley or bdbensley@gmail.com"
+End

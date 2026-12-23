@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>InfoFile — Instruction Manual</title>
+<style>
+@font-face{font-family:'Playfair Display';src:url('../newsletter/fonts/PlayfairDisplay-Black.ttf');font-weight:900}
+@font-face{font-family:'Playfair Display';src:url('../newsletter/fonts/PlayfairDisplay-Bold.ttf');font-weight:700}
+@font-face{font-family:'Courier Prime';src:url('../newsletter/fonts/CourierPrime-Regular.ttf')}
+@font-face{font-family:'Courier Prime';src:url('../newsletter/fonts/CourierPrime-Bold.ttf');font-weight:700}
+@font-face{font-family:'Special Elite';src:url('../newsletter/fonts/SpecialElite-Regular.ttf')}
+@page{size:Letter;margin:0.85in 0.9in 0.9in 0.9in;
+ @bottom-center{content:"InfoFile Instruction Manual  ·  " counter(page);font-family:'Courier Prime',monospace;font-size:9pt;color:#444}
+ @top-right{content:"INFOFILE";font-family:'Courier Prime',monospace;font-size:8.5pt;letter-spacing:3px;color:#666}}
+@page cover{margin:0.7in;@bottom-center{content:none}@top-right{content:none}}
+body{font-family:'Noto Serif','DejaVu Serif',serif;font-size:11pt;line-height:1.5;color:#111}
+h1.chapter{font-family:'Playfair Display',serif;font-weight:900;font-size:22pt;border-bottom:3px double #111;padding-bottom:6pt;page-break-before:always;margin-top:0}
+h1.chapter .chno{display:block;font-family:'Courier Prime',monospace;font-size:11pt;letter-spacing:4px;font-weight:400}
+h2{font-family:'Playfair Display',serif;font-size:14pt;margin:16pt 0 6pt}
+h3{font-size:11.5pt;margin:12pt 0 4pt}
+p{margin:0 0 8pt;text-align:justify}
+ol,ul{margin:0 0 10pt;padding-left:22pt}
+li{margin-bottom:4pt;text-align:justify}
+code,.mono{font-family:'Courier Prime',monospace;font-size:10pt}
+.box{border:1.5px solid #111;padding:9pt 12pt;margin:12pt 0;page-break-inside:avoid;background:#fafafa}
+.box .boxtitle{font-family:'Courier Prime',monospace;font-weight:700;letter-spacing:2px;font-size:9.5pt;text-transform:uppercase}
+.try{border-left:5px solid #111}
+figure{margin:14pt 0;text-align:center;page-break-inside:avoid}
+figure img{max-width:100%;border:1px solid #999}
+figcaption{font-family:'Courier Prime',monospace;font-size:9pt;margin-top:5pt;color:#333}
+table{border-collapse:collapse;width:100%;margin:10pt 0;font-size:10pt}
+th,td{border:1px solid #777;padding:4pt 7pt;text-align:left;vertical-align:top}
+th{font-family:'Courier Prime',monospace;background:#eee}
+.cover{page:cover;text-align:center;padding-top:1.1in}
+.cover .rule{border-top:4px solid #111;border-bottom:1px solid #111;height:5px;margin:18pt 40pt}
+.cover h1{font-family:'Playfair Display',serif;font-weight:900;font-size:64pt;margin:0;letter-spacing:1px}
+.cover .sub{font-family:'Special Elite','Courier Prime',monospace;font-size:16pt;letter-spacing:2px}
+.cover .tag{font-style:italic;font-size:12pt;margin-top:14pt}
+.cover .authors{margin-top:1in;font-size:13pt}
+.cover .ver{font-family:'Courier Prime',monospace;margin-top:8pt}
+.cover .support{margin-top:0.7in;font-size:10pt;border:1.5px solid #111;padding:10pt;margin-left:60pt;margin-right:60pt}
+.toc{page-break-before:always}
+.toc h1{font-family:'Playfair Display',serif;font-weight:900;font-size:22pt;border-bottom:3px double #111;padding-bottom:6pt}
+.toc ul{list-style:none;padding:0}
+.toc li{margin-bottom:5pt}
+.toc a{color:#111;text-decoration:none}
+.toc a::after{content:leader('.') " " target-counter(attr(href),page)}
+.index{columns:2;column-gap:28pt;font-size:10pt}
+.index p{margin:0 0 3pt;text-align:left}
+.index a{color:#111;text-decoration:none}
+.index a::after{content:" " target-counter(attr(href),page)}
+.qr table{font-size:10pt}
+.small{font-size:9.5pt}
+</style></head><body>
+
+<div class="cover">
+<div class="sub">PERSONAL DATABASE SYSTEM</div>
+<div class="rule"></div>
+<h1>InfoFile</h1>
+<div class="sub">INSTRUCTION MANUAL</div>
+<div class="rule"></div>
+<p class="tag">The power of a classic information manager,<br>with the ease of a box of index cards.</p>
+<p class="authors">Brett Bensley and Mark Bensley</p>
+<p class="ver">Version 1.0 · December 2026<br>For Windows and Linux (Ubuntu)</p>
+<div class="support">InfoFile is free software, dual-licensed under the MIT License and the Apache License, Version 2.0.<br>
+Support our efforts with a contribution: Venmo <b>@Brett-Bensley-2</b>, or
+PayPal <b>https://www.paypal.me/BrettBensley</b> or <b>bdbensley@gmail.com</b>.</div>
+</div>
+
+<div class="toc"><h1>Contents</h1><ul>
+<li><a href="#ch1">Chapter 1 — Welcome to InfoFile</a></li>
+<li><a href="#ch2">Chapter 2 — Getting Started</a></li>
+<li><a href="#ch3">Chapter 3 — Files, Forms, Records and Fields</a></li>
+<li><a href="#ch4">Chapter 4 — Starting from a Template</a></li>
+<li><a href="#ch5">Chapter 5 — Designing Your Own Form</a></li>
+<li><a href="#ch6">Chapter 6 — Entering and Browsing Records</a></li>
+<li><a href="#ch7">Chapter 7 — Finding Records: Search by Example</a></li>
+<li><a href="#ch8">Chapter 8 — Reports</a></li>
+<li><a href="#ch9">Chapter 9 — Import, Export, Backup and Sharing</a></li>
+<li><a href="#ch10">Chapter 10 — A Worked Example: Home Inventory for Insurance</a></li>
+<li><a href="#appa">Appendix A — Formula Reference</a></li>
+<li><a href="#appb">Appendix B — Validation Rules</a></li>
+<li><a href="#appc">Appendix C — Troubleshooting and Questions</a></li>
+<li><a href="#appd">Appendix D — Glossary</a></li>
+<li><a href="#index">Index</a></li>
+<li><a href="#quickref">Quick-Reference Card</a></li>
+</ul>
+<p class="small">Conventions in this manual: <b>Bold</b> words are buttons, tabs and menu
+choices you click. <span class="mono">Typewriter text</span> is something you type
+exactly. Steps are numbered — follow them in order and you cannot go far wrong.
+Boxes marked <b>TRY THIS</b> are short exercises; boxes marked <b>NOTE</b> and
+<b>TIP</b> hold things worth knowing before you need them.</p></div>
+
+<h1 class="chapter" id="ch1"><span class="chno">CHAPTER 1</span>Welcome to InfoFile</h1>
+<p>Every household and every small shop keeps lists. Appliances and their serial
+numbers. Records on a shelf. Receipts in a drawer. Tools, vehicles, warranties,
+the things that would have to be listed from memory after a fire or a theft.
+For years the tool for such lists was a box of index cards, and it was a good
+tool: you wrote the headings on a blank card, then filled in one card for each
+item.</p>
+<p>InfoFile is that box of cards, brought to your computer. You design the card —
+the <i>form</i> — once. Then you fill in as many cards — <i>records</i> — as you
+like, flip through them, find the ones you want by filling in a blank card with
+what you remember, and print tidy reports with subtotals and grand totals.</p>
+<p>InfoFile is modeled on the two families of database programs many people
+learned on. From the powerful information managers of that era it takes
+calculated fields, validation rules and sorted, grouped reports. From the
+friendly file-card programs it takes the idea that none of this should require
+programming: if you can fill in a form, you can use InfoFile. There is no
+computer language to learn and nothing to memorize.</p>
+<h2>Your data stays on your machine</h2>
+<p>InfoFile is a desktop program. It needs no account, no subscription and no
+internet connection. Everything you enter lives in a single database file on
+your own computer, in the widely used SQLite format. Copy that one file and you
+have copied your whole database — to a USB stick for safekeeping, or to another
+computer.</p>
+<p>There are two versions of InfoFile, one for <b>Windows</b> and one for
+<b>Linux</b> (Ubuntu and similar). They read and write <i>the same database
+file</i>, so a file started on one machine opens on the other, templates and
+all. This manual covers both; where they differ, it says so.</p>
+<h2>What you can do with InfoFile</h2>
+<ul>
+<li>Start in seconds from one of <b>15 ready-made templates</b> — appliances,
+electronics, serial numbers, receipts, vinyl records, maintenance schedules,
+contacts, inventory, books, movies, tools, vehicles, home inventory for
+insurance, service and repair logs, memberships and subscriptions
+(Chapter 4).</li>
+<li>Or design your own form: text, number, money, date, yes/no and memo
+fields, placed on the card where you want them (Chapter 5).</li>
+<li>Let the computer do arithmetic with <b>calculated fields</b> — quantity
+times price, yearly cost of a monthly subscription — and keep bad data out
+with <b>validation rules</b> (Chapters 5 and Appendices A–B).</li>
+<li>Find records by <b>searching by example</b>: fill in what you remember on a
+blank card and InfoFile finds the matches (Chapter 7).</li>
+<li>Print <b>reports</b> grouped and totaled the way you ask — an insurance
+summary by room, a service-due list by date — or export them as CSV files
+(Chapter 8).</li>
+<li>Exchange data with spreadsheets and other programs through CSV import and
+export, and keep dated backups with one click (Chapter 9).</li>
+</ul>
+<div class="box"><span class="boxtitle">A word before you begin</span>
+<p>InfoFile keeps one database open at a time, for one person at a time. That is
+deliberate: it is a personal filing cabinet, not a company server. Keep a backup
+copy somewhere else — Chapter 9 shows how — and your records will outlast any
+single computer.</p></div>
+
+<h1 class="chapter" id="ch2"><span class="chno">CHAPTER 2</span>Getting Started</h1>
+<h2>Installing on Windows</h2>
+<ol>
+<li>Unzip the InfoFile distribution folder anywhere you like — your Desktop or
+Documents folder is fine. There is no installer.</li>
+<li>Double-click <b>InfoFile.exe</b>. Keep <span class="mono">System.Data.SQLite.dll</span>
+and the <span class="mono">x86</span> and <span class="mono">x64</span> folders beside the
+program; InfoFile will not start without them.</li>
+<li>The first time, Windows may show a blue “Windows protected your PC” box,
+because InfoFile is a new program without a paid code-signing certificate.
+Click <b>More info</b>, then <b>Run anyway</b>. You do this only once.</li>
+</ol>
+<p>InfoFile runs on Windows 7 SP1, Windows 10 and Windows 11. It uses the .NET
+Framework 4.8, which is already present on Windows 10 and 11; on Windows 7 SP1,
+install it free from Microsoft first if the program asks for it.</p>
+<h2>Installing on Linux (Ubuntu)</h2>
+<ol>
+<li>Install the Gambas 3 runtime and its database components once, from a
+terminal:</li>
+</ol>
+<p class="mono">&nbsp;&nbsp;sudo apt install gambas3 gambas3-gb-db gambas3-gb-db-sqlite3</p>
+<ol start="2">
+<li>Unzip the InfoFile folder, open a terminal in it, and run:</li>
+</ol>
+<p class="mono">&nbsp;&nbsp;gbr3 infofile.gambas</p>
+<h2>Your first run</h2>
+<p>The first time InfoFile starts, it creates your own database, empty and
+clean, and offers you three ways in: start from a <b>template</b>, design a
+<b>blank file</b> of your own, or look around the <b>demo database</b> first.
+We recommend the demo — five minutes there will teach you the shape of the
+whole program, and nothing you do to it can hurt your real records.</p>
+<p>Where does your database live? If a file named <span class="mono">infofile.db</span>
+sits beside the program, InfoFile opens that. Otherwise it keeps your database
+in your personal data folder — <span class="mono">%AppData%\InfoFile\infofile.db</span>
+on Windows, <span class="mono">~/infofile-data/infofile.db</span> on Linux. The status
+bar at the bottom of the window always shows the path of the database you have
+open, so there is never any doubt about which file you are working in. You can
+also open any other database at any time with <b>File → Open another
+database</b>, or by passing its path when you start the program.</p>
+<h2>A tour of the demo database</h2>
+<p>Open <span class="mono">infofile-demo.db</span> (included with the program) using
+<b>File → Open another database</b>. On Linux you can also start it directly:
+<span class="mono">gbr3 infofile.gambas infofile-demo.db</span>. The demo holds two
+fictional files:</p>
+<ul>
+<li><b>Inventory</b> — eight stock items. Notice the <b>Value</b> field: you
+never type it. It is a calculated field, quantity times price, worked out for
+you on every card. One item sits below its reorder level. There is a saved
+search and a saved report, <i>Inventory by Category</i>, totaling the stock
+value by category.</li>
+<li><b>Contacts</b> — six people, with phone, email, city and a yes/no
+“Customer?” box.</li>
+</ul>
+<p>The window is laid out the same way in both versions. Your list of files is
+on the left. Across the top are four tabs — <b>Records</b>, <b>Design Form</b>,
+<b>Search</b> and <b>Reports</b> — which are the four things you do with a file,
+and the next eight chapters in miniature.</p>
+<figure><img src="screenshot-records.png" alt="Records tab">
+<figcaption>Figure 1 — The Records tab: one record on its card, the browse list below.</figcaption></figure>
+<div class="box try"><span class="boxtitle">Try this — flip the cards</span>
+<ol>
+<li>In the demo, click <b>Inventory</b> in the file list.</li>
+<li>Click <b>Next</b> a few times and watch “Record <i>n</i> of <i>m</i>” change.
+Try <b>First</b> and <b>Last</b>.</li>
+<li>Change a quantity and watch <b>Value</b> update as you type. Click
+<b>Save</b>, move to another card and back — your change stuck.</li>
+<li>Click a row in the browse list below the card to jump straight to that
+record.</li>
+</ol></div>
+<p>When you are done exploring, open your own database again with
+<b>File → Open another database</b>. The demo will still be there whenever you
+want it; it can even be regenerated fresh (see Appendix C).</p>
+
+<h1 class="chapter" id="ch3"><span class="chno">CHAPTER 3</span>Files, Forms, Records and Fields</h1>
+<p>Five words carry the whole program. Learn them once and every screen will
+make sense.</p>
+<table>
+<tr><th>Word</th><th>What it means</th><th>Index-card picture</th></tr>
+<tr><td><b>Database</b></td><td>One file on your disk holding everything. You will usually have just one.</td><td>The whole filing cabinet</td></tr>
+<tr><td><b>File</b></td><td>One set of records of a single kind: your appliances, your records, your contacts. A database holds as many files as you like.</td><td>One drawer, one box of cards</td></tr>
+<tr><td><b>Form</b></td><td>The design of the card for a file: which fields it has and where they sit.</td><td>The blank card with headings printed on it</td></tr>
+<tr><td><b>Record</b></td><td>One filled-in card: one appliance, one LP, one person.</td><td>One card</td></tr>
+<tr><td><b>Field</b></td><td>One item on the card: Brand, Serial number, Purchase date.</td><td>One heading and its blank</td></tr>
+</table>
+<p>So: a <b>database</b> contains <b>files</b>; each file has one <b>form</b>
+made of <b>fields</b>; and each file holds many <b>records</b> filled in on
+that form. The four tabs match the four jobs: <b>Design Form</b> designs the
+card, <b>Records</b> fills cards in, <b>Search</b> finds cards, and
+<b>Reports</b> prints lists of them.</p>
+<h2>Kinds of field</h2>
+<table>
+<tr><th>Type</th><th>Holds</th><th>Example</th></tr>
+<tr><td>Text</td><td>Words, names, codes</td><td>Whirlpool, WRF535SWHZ</td></tr>
+<tr><td>Number</td><td>A quantity you might do arithmetic on</td><td>12</td></tr>
+<tr><td>Money</td><td>An amount, shown to cents</td><td>1299.00</td></tr>
+<tr><td>Date</td><td>A calendar date, typed year-month-day</td><td>2026-12-23</td></tr>
+<tr><td>Yes/No</td><td>A check box</td><td>Insured? ☑</td></tr>
+<tr><td>Memo</td><td>Several lines of notes</td><td>“Filter every 6 months…”</td></tr>
+</table>
+<p>Choosing the right type pays off later: numbers and money can be totaled in
+reports, dates sort in calendar order and can be searched with “before” and
+“after”, and a yes/no box can never be misspelled. Dates are always typed
+<span class="mono">yyyy-mm-dd</span> — 2026-12-23 — so that they sort correctly and
+mean the same thing in every country.</p>
+<div class="box"><span class="boxtitle">Note — one database, many files</span>
+<p>You do not need a separate database for each subject. Keep appliances,
+records and contacts as three files in your one database, and one backup copies
+them all. Make a second database only for a truly separate purpose — say, one
+for the household and one for the shop.</p></div>
+
+<h1 class="chapter" id="ch4"><span class="chno">CHAPTER 4</span>Starting from a Template</h1>
+<p>The fastest way to a useful file is not to design one — it is to borrow a
+design. InfoFile comes with fifteen templates: ready-made forms for the lists
+people most often keep, each with two sample records so you can see how it is
+meant to be filled in, and one or two ready-made reports. The templates are
+identical in the Windows and Linux versions.</p>
+<h2>Creating a file from a template</h2>
+<ol>
+<li>Click <b>New from template…</b> under the file list (or choose it from the
+<b>File</b> menu).</li>
+<li>Pick a template from the list. Its description tells you what it is
+for.</li>
+<li>Click <b>Create file</b>. The new file appears in your file list, with its
+form designed, its sample records entered and its reports saved.</li>
+<li>Look the samples over, then delete them when you are ready to enter your
+own records (Chapter 6). They are clearly marked “Sample … (delete me)”.</li>
+</ol>
+<figure><img src="screenshot-templates.png" alt="Template picker">
+<figcaption>Figure 2 — The template picker: fifteen ready-made designs.</figcaption></figure>
+<h2>The fifteen templates</h2>
+<table>
+<tr><th>Template</th><th>For</th><th>Ready report</th></tr>
+<tr><td>Home Appliances</td><td>Fridge, washer, furnace — serials, warranty, service</td><td>Insurance summary by room; service-due list</td></tr>
+<tr><td>Electronics &amp; Devices</td><td>TVs, computers, phones, tablets</td><td>Insurance summary by location</td></tr>
+<tr><td>Serial Numbers / Asset Register</td><td>One register of everything with a serial number or asset tag</td><td>Asset register by category</td></tr>
+<tr><td>Receipts &amp; Purchases</td><td>Purchase records for warranty, returns and taxes</td><td>Purchases by category, with tax totals</td></tr>
+<tr><td>Vinyl Records (LPs)</td><td>Your LP collection: artist, condition, value</td><td>Collection by genre, with value total</td></tr>
+<tr><td>Maintenance Schedule</td><td>Home, vehicle and equipment upkeep: what is due and when</td><td>Due list in date order</td></tr>
+<tr><td>Contacts / Address Book</td><td>People, phones, emails, addresses</td><td>Address book</td></tr>
+<tr><td>Inventory / Stock</td><td>Stock on hand, value calculated as Qty × Price</td><td>Stock value by category</td></tr>
+<tr><td>Books</td><td>Home library: author, shelf, lent to whom</td><td>Library list by genre</td></tr>
+<tr><td>Movies</td><td>DVD / Blu-ray / streaming collection</td><td>Movie list by genre</td></tr>
+<tr><td>Tools &amp; Equipment</td><td>Shop tools: serials, value, where they live</td><td>Insurance summary by location</td></tr>
+<tr><td>Vehicles</td><td>Cars and trucks: VIN, service, insurance, value</td><td>Vehicle insurance summary</td></tr>
+<tr><td>Home Inventory for Insurance</td><td>Room-by-room contents for an insurance claim</td><td>Insurance inventory by room, totaled</td></tr>
+<tr><td>Service / Repair Log</td><td>Repairs done: what, when, cost, warranty on the repair</td><td>Repair history with cost total</td></tr>
+<tr><td>Memberships &amp; Subscriptions</td><td>Renewals, costs and auto-renew traps; yearly cost calculated for you</td><td>Renewal list by date</td></tr>
+</table>
+<p>Several templates are built with insurance and repair in mind. They ask for
+the things you will want after a loss or a breakdown and cannot reconstruct
+from memory: brand, model, serial number, room or location, purchase date and
+price, where you bought it, when the warranty runs out, what it would cost to
+replace, its condition, and when it was last serviced. Their insurance reports
+total the replacement value for you, room by room or location by location.</p>
+<div class="box"><span class="boxtitle">Tip — templates are starting points</span>
+<p>A template file is an ordinary file once created. Add a field, move fields
+around, change a report — Chapter 5 shows how. And you may create the same
+template more than once: two vehicles files, or an inventory per building.</p></div>
+<div class="box try"><span class="boxtitle">Try this — your first real file</span>
+<ol>
+<li>Create a file from the <b>Home Appliances</b> template.</li>
+<li>Flip through its two sample records. Then delete them both.</li>
+<li>Enter one real appliance — the refrigerator is a fine start. Copy the
+model and serial from the plate inside the door.</li>
+<li>Open the <b>Reports</b> tab and preview the saved <i>Insurance summary</i>.
+That one page is what an insurance adjuster wishes everyone had.</li>
+</ol></div>
+
+<h1 class="chapter" id="ch5"><span class="chno">CHAPTER 5</span>Designing Your Own Form</h1>
+<p>Sooner or later you will want a file no template covers, or a template with
+one more field. That is what the <b>Design Form</b> tab is for. Designing is
+safe: adding a field to a file that already has records is fine, and the new
+field simply starts out blank on the old cards.</p>
+<h2>Creating a blank file</h2>
+<ol>
+<li>Click <b>New file</b> and give the file a name — “Seed Packets”, “Boat
+Gear”, whatever it will hold.</li>
+<li>InfoFile creates the file with an empty form and takes you to
+<b>Design Form</b> to build the card.</li>
+</ol>
+<h2>Adding and arranging fields</h2>
+<ol>
+<li>On the <b>Design Form</b> tab, click <b>Add field</b>.</li>
+<li>Fill in the property editor: the <b>label</b> printed on the card (“Serial
+number”), the field <b>name</b> used in formulas and exports (one word,
+letters, digits and underscores, starting with a letter — <span class="mono">Serial</span>,
+<span class="mono">WarrantyUntil</span>), and the <b>type</b> from Chapter 3.</li>
+<li>Set the field’s place on the card: <b>X</b> is its column (0 at the left,
+48 at the right in the Linux version) and <b>Y</b> its row (0, 1, 2, …), and
+<b>width</b> how wide the blank is. The live preview shows the card as you
+type, so you can nudge things until they look right.</li>
+<li>Click <b>Save field</b>. Repeat for each field on your card.</li>
+</ol>
+<p>In a hurry? Add all your fields first and click <b>Auto-layout</b>: InfoFile
+stacks them neatly down the card in order, the way the old file-card programs
+did. You can fine-tune positions afterwards.</p>
+<figure><img src="screenshot-design.png" alt="Design Form tab">
+<figcaption>Figure 3 — The Design Form tab: field list, property editor and live card preview.</figcaption></figure>
+<h2>Field properties that earn their keep</h2>
+<ul>
+<li><b>Required</b> — the record cannot be saved with this field blank. Use it
+for the one or two fields that identify the record, like the appliance name or
+the album title.</li>
+<li><b>Default value</b> — filled in for you on each new record. A condition
+field defaulting to “Good” saves typing and misspellings alike.</li>
+<li><b>Validation</b> — a rule the entry must obey (below).</li>
+<li><b>Formula</b> — makes the field calculated: its value is worked out from
+other fields and never typed (below).</li>
+<li><b>Indexed</b> — marks fields you will search and sort by often, so the
+database can find things quickly. Harmless to set on your main fields.</li>
+</ul>
+<h2>Validation: keeping bad data out</h2>
+<p>Two kinds of rule cover most needs; Appendix B gives the exact spelling.</p>
+<ul>
+<li><b>A list of allowed answers</b> — <span class="mono">list:Excellent|Good|Fair|Poor</span>.
+Anything else is refused with a message naming the field. Lists keep
+“Good”, “good” and “Godo” from becoming three different conditions in your
+reports.</li>
+<li><b>A range</b> — <span class="mono">range:1900:2100</span> for a record’s year,
+<span class="mono">range:0:</span> for “zero or more”. Either end may be left
+empty.</li>
+</ul>
+<p>Required fields, numbers that are not numbers, and dates that are not real
+calendar dates are likewise caught when you save, with a plain message telling
+you which field to fix. Nothing is half-saved.</p>
+<h2>Calculated fields: let the card do arithmetic</h2>
+<p>Give a field a formula and it becomes calculated: shaded on the card,
+read-only, and always up to date — change an ingredient and the result changes
+as you type. Formulas use field names and ordinary arithmetic:</p>
+<table>
+<tr><th>Formula</th><th>Means</th></tr>
+<tr><td class="mono">Qty * Price</td><td>Stock value from quantity and price</td></tr>
+<tr><td class="mono">ROUND(Qty * Price, 2)</td><td>The same, rounded to cents</td></tr>
+<tr><td class="mono">IF(Period="Monthly", Cost*12, Cost)</td><td>Yearly cost of a subscription, monthly or not</td></tr>
+<tr><td class="mono">IF(Qty &lt; Reorder, 1, 0)</td><td>1 when stock is low, 0 when it is not</td></tr>
+</table>
+<p>Calculated fields may build on other calculated fields. If a formula cannot
+be worked out — division by zero, a misspelled field name, two fields chasing
+each other in a circle — the card shows the field empty with an error note
+rather than guessing, and nothing crashes. Appendix A is the full formula
+reference.</p>
+<div class="box"><span class="boxtitle">Note — renaming and deleting fields</span>
+<p>Renaming a field keeps its data. Deleting a field removes it from the form;
+its old data column is left in the database file but ignored by both versions
+of InfoFile. Deleting a whole file, on the other hand, deletes its records —
+InfoFile asks first, and a backup (Chapter 9) is the way back.</p></div>
+<div class="box try"><span class="boxtitle">Try this — design a small file</span>
+<ol>
+<li>Create a blank file called <b>Seed Packets</b>.</li>
+<li>Add fields: <span class="mono">Variety</span> (text, required),
+<span class="mono">Year</span> (number, validation <span class="mono">range:2000:2100</span>),
+<span class="mono">Packets</span> (number), <span class="mono">Price</span> (money), and
+<span class="mono">Value</span> (money, formula <span class="mono">Packets * Price</span>).</li>
+<li>Click <b>Auto-layout</b>, then enter two or three packets of seed on the
+<b>Records</b> tab and watch Value work itself out.</li>
+</ol></div>
+
+<h1 class="chapter" id="ch6"><span class="chno">CHAPTER 6</span>Entering and Browsing Records</h1>
+<p>The <b>Records</b> tab is where you will spend most of your time. The top of
+the tab shows one record on its card, fields where the form placed them: labels
+above their blanks, a check box for yes/no, a taller box for memos, calculated
+fields shaded. Below is the browse list, one row per record.</p>
+<h2>Moving around</h2>
+<ul>
+<li><b>First / Prev / Next / Last</b> flip through the cards, with “Record
+<i>n</i> of <i>m</i>” keeping count.</li>
+<li>Click any row in the browse list to jump straight to that record.</li>
+<li>The <b>sort picker</b> orders the cards by any field — calculated fields
+included — ascending or descending. Sort appliances by room, records by
+artist, maintenance by next-due date.</li>
+</ul>
+<h2>Adding, changing and removing records</h2>
+<ol>
+<li><b>New</b> gives you a blank card, defaults already filled in. Type your
+record and click <b>Save</b>. If anything breaks a rule, InfoFile tells you
+which field and why, and keeps your typing intact for fixing.</li>
+<li>To change a record, flip to it, type over what needs changing, and
+<b>Save</b>.</li>
+<li><b>Duplicate</b> copies the current card as a new record — handy for the
+second of a matched pair, or next year’s service entry. Change what differs
+and Save.</li>
+<li><b>Delete</b> removes the current record, after asking. There is no undo,
+so the question is worth reading.</li>
+</ol>
+<p>Dates are typed <span class="mono">yyyy-mm-dd</span>. Money is typed as a plain
+amount — <span class="mono">1299</span> or <span class="mono">1299.95</span> — and shown to
+cents. Leave a field blank if you do not know it; a blank is honest, and you
+can fill it in when the information turns up. Only required fields insist.</p>
+<div class="box"><span class="boxtitle">Tip — enter a little, often</span>
+<p>The best time to record an appliance is the day it arrives, manual and
+receipt in hand: model, serial, price, warranty. The second-best time is the
+day you read this. Five minutes with a flashlight behind the washer beats an
+hour of guessing after it floods.</p></div>
+
+<h1 class="chapter" id="ch7"><span class="chno">CHAPTER 7</span>Finding Records: Search by Example</h1>
+<p>Here is the old file-card trick, and still the friendliest way to find
+anything: to look for records, fill in a blank card with what you remember.
+InfoFile finds the cards that match your example.</p>
+<h2>Searching</h2>
+<ol>
+<li>Open the <b>Search</b> tab. You get a blank card for the current file.</li>
+<li>Type an example in any fields you like — a room, part of a name, a date.
+Blank fields are ignored: they match anything.</li>
+<li>Beside each field you filled in, pick how it should match (below). The
+usual choice is <b>~ contains</b> for text.</li>
+<li>Click <b>Find</b>. InfoFile reports how many records matched, and the found
+records become your current set: the <b>Records</b> tab now flips through just
+those, and reports (Chapter 8) can run on just those.</li>
+<li>Click <b>Clear</b> (or Show all) to go back to every record in the
+file.</li>
+</ol>
+<figure><img src="screenshot-search.png" alt="Search tab">
+<figcaption>Figure 4 — Search by example: fill in what you remember.</figcaption></figure>
+<h2>How a field can match</h2>
+<table>
+<tr><th>Operator</th><th>Means</th><th>Example</th></tr>
+<tr><td class="mono">=</td><td>Exactly equal (text ignores capitals)</td><td>Room <span class="mono">=</span> Kitchen</td></tr>
+<tr><td class="mono">~</td><td>Contains, anywhere in the field</td><td>Notes <span class="mono">~</span> filter</td></tr>
+<tr><td class="mono">&gt; &nbsp;&lt; &nbsp;&gt;= &nbsp;&lt;=</td><td>Greater / less, for numbers, money and dates</td><td>Next due <span class="mono">&lt;=</span> 2027-01-31</td></tr>
+<tr><td class="mono">&lt;&gt;</td><td>Not equal</td><td>Condition <span class="mono">&lt;&gt;</span> Good</td></tr>
+</table>
+<p>Fill in several fields and a record must match <i>all</i> of them: room is
+Kitchen <i>and</i> warranty expires before 2027. Calculated fields can be
+searched too — find every inventory item whose calculated Value is over 500,
+or every subscription whose yearly cost tops 100.</p>
+<h2>Saved searches</h2>
+<p>A search you will run again — “Warranties expiring this year”, “Low stock”,
+“Records on Shelf A” — can be saved by name on the Search tab, then loaded and
+run with a click, or deleted when it has served its purpose. Saved searches
+live in the database with the file, so they travel with it between Windows and
+Linux.</p>
+<div class="box try"><span class="boxtitle">Try this — find the low stock</span>
+<ol>
+<li>Open the demo database and its <b>Inventory</b> file.</li>
+<li>On the <b>Search</b> tab, load the saved search and run it: it finds the
+item below its reorder level.</li>
+<li>Now clear it and search Category <span class="mono">~</span> <span class="mono">hard</span>.
+Contains-matching does not care about capitals or where in the word your
+letters fall.</li>
+</ol></div>
+
+<h1 class="chapter" id="ch8"><span class="chno">CHAPTER 8</span>Reports</h1>
+<p>A box of cards is only half the job; sooner or later you want the list —
+for the insurance company, the repair shop, or your own peace of mind. The
+<b>Reports</b> tab builds that list without any programming: you say which
+fields, in which order, grouped how, totaled where, and InfoFile does the
+arithmetic.</p>
+<h2>Building a report</h2>
+<ol>
+<li>Decide the records first. A report runs on all records in the file, or on
+just the current found set from a search — search first, then report, to list
+only the matches.</li>
+<li>On the <b>Reports</b> tab, tick the fields to print and put them in order
+(<b>Move up / Move down</b> in the Windows version).</li>
+<li>Choose a <b>group by</b> field if you want the list broken into sections —
+by room, by category, by genre — and a <b>sort</b> field for order within the
+list.</li>
+<li>Tick the numeric or money fields to <b>total</b>. With grouping, each
+section gets a subtotal; either way there is a grand total and a record count
+at the end.</li>
+<li>Give the report a <b>title</b> and click <b>Preview</b> to see it as it
+will print.</li>
+<li><b>Print</b> sends it to your printer; <b>Export CSV</b> writes it as a
+spreadsheet-ready file (Chapter 9).</li>
+</ol>
+<figure><img src="screenshot-reports.png" alt="Reports tab">
+<figcaption>Figure 5 — The Reports tab: fields, grouping, totals and preview.</figcaption></figure>
+<h2>Saved reports</h2>
+<p>Templates arrive with reports already saved — the insurance summaries and
+due lists of Chapter 4. Your own reports can be saved by name the same way,
+loaded, adjusted and re-run whenever the records change. A saved report is a
+recipe, not a snapshot: run it next year and it totals next year’s records.</p>
+<div class="box"><span class="boxtitle">Tip — the two-report habit</span>
+<p>For anything insured, keep two reports current: the full insurance summary,
+and the same list searched down to one room or one location. Print both after
+any big purchase, and keep a copy away from the house — with your backup
+(Chapter 9), in a drawer at work, or with family. Paper in another building
+has settled many a claim.</p></div>
+<div class="box try"><span class="boxtitle">Try this — total the demo stock</span>
+<ol>
+<li>In the demo <b>Inventory</b> file, open <b>Reports</b> and load
+<i>Inventory by Category</i>.</li>
+<li>Preview it: items grouped by category, Value subtotaled per group, grand
+total at the foot.</li>
+<li>Change one item’s quantity on the Records tab, then preview again. The
+totals followed your edit — that is the point of calculated fields.</li>
+</ol></div>
+
+<h1 class="chapter" id="ch9"><span class="chno">CHAPTER 9</span>Import, Export, Backup and Sharing</h1>
+<h2>CSV: the universal exchange</h2>
+<p>CSV — comma-separated values — is the plain-text format every spreadsheet
+and most database programs can read and write. InfoFile uses it both ways, one
+file at a time, from the <b>File</b> menu.</p>
+<p><b>Export CSV</b> writes the current file with a header row of field names
+and one row per record, calculated fields included. Open it in a spreadsheet
+to chart it, mail it to someone, or keep it as a plain-text archive.</p>
+<p><b>Import CSV</b> reads such a file into the current file. Columns are
+matched by header name, in any order, capitals ignored; calculated and unknown
+columns are skipped. Rows that break a validation rule are skipped and counted,
+with the reason shown, so a mostly-good file still imports. Quoted fields
+containing commas, quotes or line breaks are handled both ways.</p>
+<div class="box"><span class="boxtitle">Tip — bringing in an old list</span>
+<p>Have a spreadsheet of your records already? Save it as CSV, make its column
+headings match your InfoFile field names, and import. Design the InfoFile form
+first (or start from the matching template), import second, and check the
+imported/skipped counts before you delete the spreadsheet.</p></div>
+<h2>Backup: one click, dated copies</h2>
+<p><b>File → Back up now</b> writes a dated copy of your whole database beside
+the original, named like <span class="mono">infofile-backup-20261223-143000.db</span>.
+Do it after any big entering session, and regularly besides. Then copy a
+backup somewhere else — a USB stick, another computer, a cloud folder if you
+use one. A backup on the same disk protects you from mistakes; a backup
+somewhere else protects you from the disk.</p>
+<p>To restore, simply open the backup file with <b>File → Open another
+database</b> and check it; if it is the one you want, keep using it, or copy
+it over your usual database name while InfoFile is closed.</p>
+<h2>Sharing between Windows and Linux</h2>
+<p>There is nothing special to do. Both versions use the identical database
+format, so copy your <span class="mono">.db</span> file to the other machine — USB stick,
+home network, however you move files — and open it. Files, forms, templates’
+reports, saved searches and saved reports all come along, because they all
+live inside the one file.</p>
+<p>One caution, the same as with any file: do not open the <i>same copy</i> in
+two places at once, and if you carry the database back and forth, be sure you
+are always working on the newest copy. The dated backup names make a simple
+system: back up before you carry, and the dates tell you which is freshest.</p>
+<h2>What the database file is</h2>
+<p>For the curious: your database is a standard SQLite file. Each InfoFile file
+is a table inside it, with small bookkeeping tables describing your forms,
+searches and reports. Calculated fields are not stored — they are worked out
+when records are read, which is why they are never out of date. Dates are
+stored as <span class="mono">yyyy-mm-dd</span> text, money and numbers as numbers, yes/no
+as 1 and 0. Other SQLite tools can read the file, but InfoFile is the tool
+that understands your forms.</p>
+
+<h1 class="chapter" id="ch10"><span class="chno">CHAPTER 10</span>A Worked Example: Home Inventory for Insurance</h1>
+<p>Let us put it all together on the job InfoFile’s templates were plainly
+built for: a room-by-room home inventory, totaled for insurance. Allow an
+evening for the first rooms; it goes faster than you expect, and it only has
+to be done once.</p>
+<h2>Step 1 — Start from the template</h2>
+<ol>
+<li>Click <b>New from template…</b> and create <b>Home Inventory for
+Insurance</b>.</li>
+<li>Flip through the two sample records to see the shape of a good entry:
+item, room, brand, model, serial, quantity, purchase details, replacement
+value — and <b>TotalValue</b>, calculated as quantity times replacement value,
+which you never type.</li>
+<li>Delete the samples.</li>
+</ol>
+<h2>Step 2 — Walk one room</h2>
+<ol>
+<li>Take the laptop — or a notepad — into one room. For each thing worth
+insuring, click <b>New</b> and fill the card: what it is, the room, brand and
+model, the serial number off the plate or sticker, how many, roughly when and
+where you bought it and for how much, and what replacing it today would
+cost.</li>
+<li>Use the memo field for what a claim would ask: “receipt in filing cabinet,
+Home folder”, “photo IMG_2041”, “inherited from Dad, 2015”.</li>
+<li>Save each card before moving on. If a required field or a rule stops you,
+the message names the field; fix it and save again.</li>
+</ol>
+<p>Do not strive for perfection. An inventory that is 90% complete this week
+is worth far more than a perfect one planned for someday. Blanks can be filled
+in on a later pass — search Room <span class="mono">=</span> Kitchen with Serial
+number blank in spirit: sort by room and flip through, filling gaps as you
+find them.</p>
+<h2>Step 3 — Check your work by searching</h2>
+<ol>
+<li>On the <b>Search</b> tab, set Room <span class="mono">=</span> Kitchen and
+<b>Find</b>. Flip through the found set on the Records tab: everything you
+entered for that room, nothing else.</li>
+<li>Search TotalValue <span class="mono">&gt;</span> 500 to see your big-ticket items at a
+glance — the ones whose serial numbers matter most.</li>
+<li>Save the first search as “Kitchen” if you will be adding to that room over
+several evenings.</li>
+</ol>
+<h2>Step 4 — Print the insurance inventory</h2>
+<ol>
+<li>Clear the search so all records are current.</li>
+<li>On the <b>Reports</b> tab, load the saved <i>Insurance inventory</i>
+report: items grouped by room, TotalValue subtotaled per room, grand total at
+the foot.</li>
+<li>Preview, then <b>Print</b> two copies. One goes with your household
+papers; one goes somewhere else.</li>
+<li><b>File → Back up now</b>, and copy the backup off the machine. The
+inventory now exists in three places, which is about right for a document
+whose whole purpose is surviving a bad day.</li>
+</ol>
+<div class="box"><span class="boxtitle">Where to go from here</span>
+<p>The same four steps serve every template: create, enter, search to check,
+report to print. Appliances next, while the flashlight is out; then the
+records shelf, which is more fun. When a list of your own occurs to you —
+garden tools, freezer contents, the lending library of things neighbors
+borrow — Chapter 5 will have its form designed in ten minutes.</p></div>
+
+<h1 class="chapter" id="appa"><span class="chno">APPENDIX A</span>Formula Reference</h1>
+<p>A field with a formula is calculated: never stored, always current. Type the
+formula in the field’s <b>Formula</b> property on the Design Form tab, with or
+without a leading <span class="mono">=</span>.</p>
+<table>
+<tr><th>Element</th><th>Use</th><th>Example</th></tr>
+<tr><td>Field name</td><td>The value of another field in the same record</td><td class="mono">Qty * Price</td></tr>
+<tr><td>Numbers</td><td>Constants</td><td class="mono">Cost * 12</td></tr>
+<tr><td class="mono">+ - * /</td><td>Add, subtract, multiply, divide; parentheses group as usual</td><td class="mono">(Price - Discount) * Qty</td></tr>
+<tr><td class="mono">-x</td><td>Negative of a value</td><td class="mono">-Balance</td></tr>
+<tr><td class="mono">ABS(x)</td><td>Absolute value</td><td class="mono">ABS(Change)</td></tr>
+<tr><td class="mono">ROUND(x)</td><td>Round to a whole number</td><td class="mono">ROUND(Total)</td></tr>
+<tr><td class="mono">ROUND(x, n)</td><td>Round to n decimal places</td><td class="mono">ROUND(Qty * Price, 2)</td></tr>
+<tr><td class="mono">MIN(a, b, …)</td><td>Smallest of its arguments</td><td class="mono">MIN(Price, Cap)</td></tr>
+<tr><td class="mono">MAX(a, b, …)</td><td>Largest of its arguments</td><td class="mono">MAX(0, Qty - Reorder)</td></tr>
+<tr><td class="mono">IF(cond, a, b)</td><td>a when the condition holds, otherwise b</td><td class="mono">IF(Qty &lt; Reorder, 1, 0)</td></tr>
+<tr><td>Comparisons</td><td><span class="mono">= &lt;&gt; &lt; &gt; &lt;= &gt;=</span> inside IF; text in double quotes</td><td class="mono">IF(Period="Monthly", Cost*12, Cost)</td></tr>
+</table>
+<p>Calculated fields may use other calculated fields; InfoFile works out the
+order. Formulas are read by a safe parser built into InfoFile — a formula can
+do arithmetic and nothing else, so a database file from someone else cannot
+make InfoFile run code. Division by zero, an unknown field name, or formulas
+that refer to each other in a circle show as an empty value with an error note
+on the card, never a crash and never a made-up number.</p>
+
+<h1 class="chapter" id="appb"><span class="chno">APPENDIX B</span>Validation Rules</h1>
+<p>Type a rule in the field’s <b>Validation</b> property on the Design Form
+tab. Leave it empty for no rule. Rules are checked when a record is saved; a
+record that breaks one is not saved, and the message names the field.</p>
+<table>
+<tr><th>Rule</th><th>Meaning</th></tr>
+<tr><td class="mono">list:Excellent|Good|Fair|Poor</td><td>The entry must be one of the listed answers, separated by vertical bars. Keeps categories consistent for searching and grouping.</td></tr>
+<tr><td class="mono">range:1900:2100</td><td>A number, money amount or date between the two ends, inclusive.</td></tr>
+<tr><td class="mono">range:0:</td><td>Zero or more — either end may be left empty for “no limit that way”.</td></tr>
+<tr><td class="mono">range::100</td><td>100 or less.</td></tr>
+</table>
+<p>Always checked, rule or no rule: required fields must not be blank; number
+and money fields must contain numbers; date fields must contain a real
+calendar date in <span class="mono">yyyy-mm-dd</span> form. Field names must start with a
+letter and contain only letters, digits and underscores, and must be unique
+within the file.</p>
+
+<h1 class="chapter" id="appc"><span class="chno">APPENDIX C</span>Troubleshooting and Questions</h1>
+<h3>Windows shows a blue “Windows protected your PC” box.</h3>
+<p>Expected the first time: InfoFile has no paid code-signing certificate.
+Click <b>More info</b>, then <b>Run anyway</b> (Chapter 2).</p>
+<h3>The Windows version will not start.</h3>
+<p>Check that <span class="mono">System.Data.SQLite.dll</span> and the <span class="mono">x86</span> and
+<span class="mono">x64</span> folders are still beside <span class="mono">InfoFile.exe</span> — they are part
+of the program. On Windows 7 SP1, .NET Framework 4.8 must be installed.</p>
+<h3>The Linux version will not start.</h3>
+<p>Install the Gambas database components:
+<span class="mono">sudo apt install gambas3 gambas3-gb-db gambas3-gb-db-sqlite3</span>,
+then run <span class="mono">gbr3 infofile.gambas</span> from the InfoFile folder.</p>
+<h3>Where is my database? Am I in the demo?</h3>
+<p>Read the status bar at the bottom of the window: it shows the full path of
+the open database. Use <b>File → Open another database</b> to switch. Your own
+database is <span class="mono">infofile.db</span> beside the program, or in
+<span class="mono">%AppData%\InfoFile\</span> (Windows) /
+<span class="mono">~/infofile-data/</span> (Linux).</p>
+<h3>I messed up the demo. Can I get a fresh one?</h3>
+<p>Yes. On Windows: <span class="mono">InfoFile.exe --demo C:\path\demo.db</span>. On Linux:
+<span class="mono">gbr3 infofile.gambas -- --demo infofile-demo.db</span>. A fresh fictional
+demo is written wherever you point it.</p>
+<h3>A calculated field shows empty, with an error note.</h3>
+<p>The formula could not be worked out for that record: division by zero, a
+field name that does not exist (check spelling against the Design Form tab),
+or two calculated fields referring to each other. Fix the formula or the
+record; other records are unaffected.</p>
+<h3>InfoFile refuses to save my record.</h3>
+<p>The message names the field and the rule: a required field left blank, a
+value outside its list or range, a number that is not a number, a date that is
+not a real date in <span class="mono">yyyy-mm-dd</span> form. Your typing is kept; correct
+the field and save again.</p>
+<h3>Can two people use the same database at once?</h3>
+<p>InfoFile is one person at a time, one database open at a time. Take turns,
+or keep separate databases and exchange CSV exports. Do not open the same copy
+on two machines at once (Chapter 9).</p>
+<h3>Is my data locked into InfoFile?</h3>
+<p>No. Export any file to CSV whenever you like, and the database itself is a
+standard SQLite file that other tools can read. Your records are yours.</p>
+<h3>How do I move to a new computer?</h3>
+<p>Install InfoFile there (Chapter 2), copy your <span class="mono">.db</span> file over, and
+open it. Everything — files, forms, saved searches and reports — is inside
+that one file.</p>
+
+<h1 class="chapter" id="appd"><span class="chno">APPENDIX D</span>Glossary</h1>
+<table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Backup</td><td>A dated copy of the whole database, made with <b>File → Back up now</b>.</td></tr>
+<tr><td>Browse list</td><td>The rows under the card on the Records tab, one per record; click to jump.</td></tr>
+<tr><td>Calculated field</td><td>A field whose value is worked out by formula from other fields; never typed or stored.</td></tr>
+<tr><td>CSV</td><td>Comma-separated values: the plain-text table format spreadsheets read and write.</td></tr>
+<tr><td>Database</td><td>The single <span class="mono">.db</span> file holding all your InfoFile files.</td></tr>
+<tr><td>Default value</td><td>A value filled in automatically on each new record.</td></tr>
+<tr><td>Demo database</td><td>The included fictional database for exploring safely.</td></tr>
+<tr><td>Field</td><td>One item on a form: a label, a name, a type and a place on the card.</td></tr>
+<tr><td>File</td><td>One set of records of a kind — Appliances, Vinyl Records — inside a database.</td></tr>
+<tr><td>Form</td><td>The design of a file’s card: its fields and their layout.</td></tr>
+<tr><td>Found set</td><td>The records matched by the last search; the Records tab and reports can work on just these.</td></tr>
+<tr><td>Group by</td><td>Breaking a report into sections by a field’s values, with subtotals.</td></tr>
+<tr><td>Record</td><td>One filled-in card in a file.</td></tr>
+<tr><td>Required field</td><td>A field that must not be blank for the record to save.</td></tr>
+<tr><td>Saved report / search</td><td>A named recipe for a report or search, stored in the database for re-use.</td></tr>
+<tr><td>Search by example</td><td>Finding records by filling in a blank card with what you remember.</td></tr>
+<tr><td>Template</td><td>A ready-made form with sample records and reports, to start a file from.</td></tr>
+<tr><td>Validation</td><td>A rule an entry must obey — a list of allowed answers, or a range.</td></tr>
+</table>
+
+<h1 class="chapter" id="index"><span class="chno">INDEX</span>Index</h1>
+<div class="index">
+<p><a href="#ch9">backup</a></p>
+<p><a href="#ch6">browse list</a></p>
+<p><a href="#ch5">calculated fields</a></p>
+<p><a href="#appa">formula reference</a></p>
+<p><a href="#ch9">CSV export</a></p>
+<p><a href="#ch9">CSV import</a></p>
+<p><a href="#ch3">database</a></p>
+<p><a href="#ch2">demo database</a></p>
+<p><a href="#ch5">designing a form</a></p>
+<p><a href="#ch6">duplicate record</a></p>
+<p><a href="#ch3">field types</a></p>
+<p><a href="#ch3">file (definition)</a></p>
+<p><a href="#ch3">form (definition)</a></p>
+<p><a href="#ch7">found set</a></p>
+<p><a href="#ch8">grouping reports</a></p>
+<p><a href="#ch10">home inventory example</a></p>
+<p><a href="#ch4">insurance templates</a></p>
+<p><a href="#ch2">installing, Linux</a></p>
+<p><a href="#ch2">installing, Windows</a></p>
+<p><a href="#ch9">moving to a new computer</a></p>
+<p><a href="#ch6">records, entering</a></p>
+<p><a href="#ch8">reports</a></p>
+<p><a href="#ch7">saved searches</a></p>
+<p><a href="#ch8">saved reports</a></p>
+<p><a href="#ch7">search by example</a></p>
+<p><a href="#ch7">search operators</a></p>
+<p><a href="#ch9">sharing Windows/Linux</a></p>
+<p><a href="#ch6">sorting records</a></p>
+<p><a href="#ch4">templates, list of</a></p>
+<p><a href="#appc">troubleshooting</a></p>
+<p><a href="#ch5">validation rules</a></p>
+<p><a href="#appb">validation syntax</a></p>
+</div>
+
+<h1 class="chapter qr" id="quickref"><span class="chno">KEEP BY THE COMPUTER</span>Quick-Reference Card</h1>
+<table>
+<tr><th>To do this</th><th>Do this</th></tr>
+<tr><td>Start a ready-made file</td><td><b>New from template…</b> → pick → <b>Create file</b> → delete samples</td></tr>
+<tr><td>Design your own file</td><td><b>New file</b> → <b>Design Form</b> → <b>Add field</b> … → <b>Auto-layout</b></td></tr>
+<tr><td>Add a record</td><td><b>Records</b> → <b>New</b> → type → <b>Save</b></td></tr>
+<tr><td>Copy a record</td><td>Flip to it → <b>Duplicate</b> → change what differs → <b>Save</b></td></tr>
+<tr><td>Flip through cards</td><td><b>First / Prev / Next / Last</b>, or click a browse-list row</td></tr>
+<tr><td>Order the cards</td><td>Sort picker on <b>Records</b> — any field, either direction</td></tr>
+<tr><td>Find records</td><td><b>Search</b> → fill in what you remember → <b>Find</b>; <b>Clear</b> for all</td></tr>
+<tr><td>Match partly</td><td>Operator <span class="mono">~</span> contains; <span class="mono">=</span> exact; <span class="mono">&gt; &lt; &gt;= &lt;= &lt;&gt;</span> compare</td></tr>
+<tr><td>Print a list</td><td><b>Reports</b> → fields, group, sort, totals → <b>Preview</b> → <b>Print</b></td></tr>
+<tr><td>Spreadsheet copy</td><td><b>File → Export CSV</b>; bring one in with <b>File → Import CSV</b></td></tr>
+<tr><td>Back up everything</td><td><b>File → Back up now</b>, then copy the dated file somewhere else</td></tr>
+<tr><td>Open another database</td><td><b>File → Open another database</b> — status bar shows which is open</td></tr>
+<tr><td>Calculated field</td><td>Design Form → Formula, e.g. <span class="mono">Qty * Price</span></td></tr>
+<tr><td>Allowed answers only</td><td>Validation <span class="mono">list:Good|Fair|Poor</span> or <span class="mono">range:0:</span></td></tr>
+<tr><td>Dates</td><td>Always <span class="mono">yyyy-mm-dd</span></td></tr>
+</table>
+<p class="small">InfoFile — Brett Bensley and Mark Bensley. Shared free of charge.
+Support: Venmo @Brett-Bensley-2 · PayPal https://www.paypal.me/BrettBensley ·
+bdbensley@gmail.com. Manual version 1.0, December 2026.</p>
+</body></html>

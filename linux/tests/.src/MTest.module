@@ -1,0 +1,624 @@
+' Gambas module file
+' InfoFile — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under MIT and Apache-2.0; see LICENSE-MIT and
+' LICENSE-APACHE.
+' MTest - headless tests for Data.module + Logic.module.
+' Expected values are hand-computed in the comments (independent of
+' the program). Run from the infofile folder:
+'   cp .src/Data.module .src/Logic.module tests/.src/
+'   gbc3 tests && gbx3 tests
+' Test databases are written to /tmp. Exit code 0 = all pass.
+
+Private iPass As Integer = 0
+Private iFail As Integer = 0
+
+Private Sub Check(bCond As Boolean, sName As String)
+  If bCond Then
+    iPass += 1
+  Else
+    iFail += 1
+    Print "FAIL: " & sName
+  Endif
+End
+
+Private Sub CheckNum(fGot As Float, fWant As Float, sName As String)
+  If Abs(fGot - fWant) < 0.005 Then
+    iPass += 1
+  Else
+    iFail += 1
+    Print "FAIL: " & sName & " got " & fGot & " want " & fWant
+  Endif
+End
+
+Private Sub CheckStr(sGot As String, sWant As String, sName As String)
+  If sGot = sWant Then
+    iPass += 1
+  Else
+    iFail += 1
+    Print "FAIL: " & sName & " got '" & sGot & "' want '" & sWant & "'"
+  Endif
+End
+
+Private Function MkField(sName As String, sType As String) As Collection
+  Dim c As New Collection
+  c["name"] = sName
+  c["label"] = sName
+  c["type"] = sType
+  c["pos_x"] = 18
+  c["pos_y"] = 0
+  c["width"] = 24
+  c["required"] = 0
+  c["default_value"] = ""
+  c["validation"] = ""
+  c["formula"] = ""
+  c["indexed"] = 0
+  c["seq"] = 0
+  Return c
+End
+
+Private Function Rec(aPairs As String[]) As Collection
+  Dim c As New Collection
+  Dim i As Integer
+  For i = 0 To aPairs.Count - 2 Step 2
+    c[aPairs[i]] = aPairs[i + 1]
+  Next
+  Return c
+End
+
+Private Function Crit(sField As String, sOp As String, sVal As String) As Collection
+  Dim c As New Collection
+  c["field"] = sField
+  c["op"] = sOp
+  c["value"] = sVal
+  Return c
+End
+
+Public Sub Main()
+  Dim sDb As String = "/tmp/infofile-test.db"
+  If Exist(sDb) Then Kill sDb
+  CheckStr(Data.OpenDb(sDb), "", "open new db (dashed name)")
+
+  ' --- schema per shared spec
+  CheckNum(Val(CStr(Data.Scalar("PRAGMA user_version"))), 1, "user_version=1")
+  CheckNum(Val(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN " &
+    "('_infofile','_files','_fields','_searches','_reports')"))), 5, "5 schema tables")
+  CheckStr(Data.GetMeta("app"), "InfoFile", "_infofile app")
+  CheckStr(Data.GetMeta("schema"), "1", "_infofile schema")
+  CheckNum(Logic.ListFiles().Count, 0, "real db starts clean (no files)")
+
+  ' --- file CRUD
+  Check(Logic.CreateFile("") < 0, "empty file name refused")
+  Dim iBooks As Integer = Logic.CreateFile("Books")
+  Check(iBooks > 0, "create file Books")
+  Check(Logic.CreateFile("books") < 0, "duplicate file name refused (case-insens)")
+  CheckStr(Logic.TableName(iBooks), "f_" & Str(iBooks), "data table name f_<id>")
+  Check(Data.TableExists("f_" & Str(iBooks)), "data table created")
+  CheckNum(Logic.ListFiles().Count, 1, "one file listed")
+
+  ' --- field CRUD + definition validation
+  Dim c As Collection
+  c = MkField("Title", "text")
+  c["required"] = 1
+  c["indexed"] = 1
+  Dim iTitle As Integer = Logic.AddField(iBooks, c)
+  Check(iTitle > 0, "add Title")
+  c = MkField("Author", "text")
+  Check(Logic.AddField(iBooks, c) > 0, "add Author")
+  c = MkField("Genre", "text")
+  c["validation"] = "list:Fiction|Nonfiction|Reference"
+  Check(Logic.AddField(iBooks, c) > 0, "add Genre with list check")
+  c = MkField("Pages", "number")
+  c["validation"] = "range:1:10000"
+  Check(Logic.AddField(iBooks, c) > 0, "add Pages with range check")
+  c = MkField("Price", "money")
+  c["validation"] = "range:0:"
+  Check(Logic.AddField(iBooks, c) > 0, "add Price money")
+  c = MkField("Copies", "number")
+  c["default_value"] = "1"
+  Check(Logic.AddField(iBooks, c) > 0, "add Copies with default")
+  c = MkField("Total", "money")
+  c["formula"] = "Price * Copies"
+  Check(Logic.AddField(iBooks, c) > 0, "add calculated Total")
+  c = MkField("PerPage", "number")
+  c["formula"] = "IF(Pages=0, 0, ROUND(Total / Pages, 4))"
+  Check(Logic.AddField(iBooks, c) > 0, "add calculated PerPage (refs calculated Total)")
+  c = MkField("Bought", "date")
+  Check(Logic.AddField(iBooks, c) > 0, "add Bought date")
+  c = MkField("Lent", "yesno")
+  Check(Logic.AddField(iBooks, c) > 0, "add Lent yesno")
+  c = MkField("Notes", "memo")
+  Check(Logic.AddField(iBooks, c) > 0, "add Notes memo")
+  CheckNum(Logic.ListFields(iBooks).Count, 11, "11 fields")
+  ' calculated fields are NOT columns; stored fields are
+  Dim aCols As String[] = Data.TableColumns("f_" & Str(iBooks))
+  Check(aCols.Find("Title") >= 0 And aCols.Find("Price") >= 0, "stored columns exist")
+  Check(aCols.Find("Total") < 0 And aCols.Find("PerPage") < 0, "calculated fields have no column")
+  CheckNum(Val(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_f" &
+    Str(iBooks) & "_title'"))), 1, "index created for indexed field")
+  ' bad definitions
+  Check(Logic.AddField(iBooks, MkField("title", "text")) < 0, "duplicate field name refused")
+  Check(Logic.AddField(iBooks, MkField("id", "text")) < 0, "field name id refused")
+  Check(Logic.AddField(iBooks, MkField("9Lives", "text")) < 0, "field name starting digit refused")
+  Check(Logic.AddField(iBooks, MkField("Has Space", "text")) < 0, "field name with space refused")
+  Check(Logic.AddField(iBooks, MkField("Blob", "blob")) < 0, "unknown type refused")
+  c = MkField("Bad1", "text")
+  c["validation"] = "range:1:2"
+  Check(Logic.AddField(iBooks, c) < 0, "range on text refused")
+  c = MkField("Bad2", "number")
+  c["validation"] = "bogus"
+  Check(Logic.AddField(iBooks, c) < 0, "bogus validation refused")
+  c = MkField("Bad3", "number")
+  c["formula"] = "Price *"
+  Check(Logic.AddField(iBooks, c) < 0, "formula syntax error refused at design time")
+  c = MkField("Bad4", "number")
+  c["formula"] = "SQRT(Price)"
+  Check(Logic.AddField(iBooks, c) < 0, "unknown function refused at design time")
+
+  ' --- record CRUD + validation
+  ' Dune: 412 pages, $9.99 x 3 copies = $29.97; per page 29.97/412=0.0727
+  Dim iDune As Integer = Logic.InsertRecord(iBooks, Rec(
+    ["Title", "Dune", "Author", "Frank Herbert", "Genre", "fiction",
+     "Pages", "412", "Price", "9.99", "Copies", "3",
+     "Bought", "2020-05-01", "Lent", "Yes", "Notes", "First of the series."]))
+  Check(iDune > 0, "insert Dune: " & Logic.LastError)
+  Dim cRec As Collection = Logic.GetRecord(iBooks, iDune)
+  CheckStr(Logic.S(cRec, "Genre"), "Fiction", "list check stores canonical spelling")
+  CheckStr(Logic.S(cRec, "Lent"), "1", "yesno stored as 1")
+  CheckNum(Val(Logic.S(cRec, "Total")), 29.97, "calculated Total 9.99*3")
+  CheckNum(Val(Logic.S(cRec, "PerPage")), 0.0727, "calculated PerPage ROUND(29.97/412,4)")
+  ' defaults: Copies omitted -> 1; Total = 25.00
+  Dim iAtlas As Integer = Logic.InsertRecord(iBooks, Rec(
+    ["Title", "World Atlas", "Author", "Rand McNally", "Genre", "Reference",
+     "Pages", "200", "Price", "$25.00", "Bought", "2019-01-15", "Lent", "0"]))
+  Check(iAtlas > 0, "insert Atlas (money with $ accepted)")
+  cRec = Logic.GetRecord(iBooks, iAtlas)
+  CheckStr(Logic.S(cRec, "Copies"), "1", "default value applied on insert")
+  CheckNum(Val(Logic.S(cRec, "Total")), 25.00, "calculated Total with default copies")
+  ' validation failures name the field label
+  Check(Logic.InsertRecord(iBooks, Rec(["Author", "Nobody"])) < 0, "required Title enforced")
+  Check(InStr(Logic.LastError, "Title") > 0, "required error names the field")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Genre", "Poetry"])) < 0,
+        "list check enforced")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Pages", "0"])) < 0,
+        "range minimum enforced")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Pages", "20000"])) < 0,
+        "range maximum enforced")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Pages", "many"])) < 0,
+        "non-number refused")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Price", "-1"])) < 0,
+        "money range enforced")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Bought", "05/01/2020"])) < 0,
+        "non-ISO date refused")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Bought", "2021-02-29"])) < 0,
+        "impossible date refused (2021 not leap)")
+  Check(Logic.InsertRecord(iBooks, Rec(["Title", "X", "Lent", "maybe"])) < 0,
+        "bad yesno refused")
+  CheckNum(Logic.RecordCount(iBooks), 2, "failed inserts added nothing")
+  ' update + delete
+  cRec = Logic.GetRecord(iBooks, iDune)
+  cRec["Copies"] = "4"
+  CheckStr(Logic.UpdateRecord(iBooks, iDune, cRec), "", "update Dune copies")
+  cRec = Logic.GetRecord(iBooks, iDune)
+  CheckNum(Val(Logic.S(cRec, "Total")), 39.96, "Total recomputed 9.99*4")
+  cRec["Title"] = ""
+  Check(Logic.UpdateRecord(iBooks, iDune, cRec) <> "", "update required enforced")
+  Dim iTmp As Integer = Logic.InsertRecord(iBooks, Rec(["Title", "Temp"]))
+  Check(iTmp > 0, "insert temp")
+  CheckStr(Logic.DeleteRecord(iBooks, iTmp), "", "delete temp")
+  Check(Logic.GetRecord(iBooks, iTmp) = Null, "deleted record gone")
+  CheckNum(Logic.RecordCount(iBooks), 2, "back to 2 records")
+  ' list + sort (stored and calculated)
+  Dim aRecs As Variant[] = Logic.ListRecords(iBooks, "Title", False)
+  CheckStr(Logic.S(aRecs[0], "Title"), "Dune", "sort by Title asc [0]")
+  CheckStr(Logic.S(aRecs[1], "Title"), "World Atlas", "sort by Title asc [1]")
+  aRecs = Logic.ListRecords(iBooks, "Total", True)
+  CheckStr(Logic.S(aRecs[0], "Title"), "Dune", "sort by calculated Total desc [0] 39.96")
+  CheckStr(Logic.S(aRecs[1], "Title"), "World Atlas", "sort by calculated Total desc [1] 25")
+
+  ' --- formula parser (direct, hand-computed)
+  Dim aFields As Variant[] = Logic.ListFields(iBooks)
+  Dim cVals As Collection = Rec(["Price", "10", "Copies", "3", "Pages", "50",
+                                 "Title", "Dune"])
+  Dim cEv As Collection
+  cEv = Logic.EvalFormula("2 + 3 * 4", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 14, "precedence 2+3*4=14")
+  cEv = Logic.EvalFormula("(2 + 3) * 4", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 20, "parentheses (2+3)*4=20")
+  cEv = Logic.EvalFormula("-Price + Copies", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), -7, "unary minus -10+3=-7")
+  cEv = Logic.EvalFormula("ABS(0 - 5) + MAX(1, 9, 4) + MIN(3, 7)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 17, "ABS+MAX+MIN = 5+9+3")
+  cEv = Logic.EvalFormula("ROUND(2.567, 2)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 2.57, "ROUND(2.567,2)=2.57")
+  cEv = Logic.EvalFormula("ROUND(2.5)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 3, "ROUND(2.5)=3 half away from zero")
+  cEv = Logic.EvalFormula("ROUND(-2.5)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), -3, "ROUND(-2.5)=-3 half away from zero")
+  cEv = Logic.EvalFormula("IF(Price > 5, 100, 200)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 100, "IF true branch")
+  cEv = Logic.EvalFormula("IF(Price <= 5, 100, 200)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 200, "IF false branch")
+  cEv = Logic.EvalFormula("IF(Copies <> 3, 1, 2)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 2, "IF <> comparison")
+  cEv = Logic.EvalFormula("IF(Pages = 0, 0, 100 / Pages)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 2, "IF guard, Pages=50 -> 2")
+  cVals["Pages"] = "0"
+  cEv = Logic.EvalFormula("IF(Pages = 0, 0, 100 / Pages)", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 0, "IF guard avoids div-zero (untaken branch not evaluated)")
+  CheckStr(Logic.S(cEv, "error"), "", "IF guard no error")
+  cEv = Logic.EvalFormula("100 / Pages", aFields, cVals)
+  Check(InStr(Lower(Logic.S(cEv, "error")), "zero") > 0, "divide by zero friendly error")
+  cEv = Logic.EvalFormula("Nope * 2", aFields, cVals)
+  Check(InStr(Logic.S(cEv, "error"), "Nope") > 0, "unknown field friendly error")
+  cEv = Logic.EvalFormula("Title * 2", aFields, cVals)
+  Check(InStr(Logic.S(cEv, "error"), "not a number") > 0, "text field in formula error")
+  cEv = Logic.EvalFormula("price * copies", aFields, cVals)
+  CheckNum(Logic.F(cEv, "value"), 30, "field refs case-insensitive")
+  ' string literals + string equality in IF (Memberships template)
+  Dim cVals2 As Collection = Rec(["Genre", "Fiction", "Price", "10"])
+  cEv = Logic.EvalFormula("IF(Genre=\"Fiction\", Price*2, Price)", aFields, cVals2)
+  CheckNum(Logic.F(cEv, "value"), 20, "IF string equality true")
+  cVals2["Genre"] = "Reference"
+  cEv = Logic.EvalFormula("IF(Genre=\"Fiction\", Price*2, Price)", aFields, cVals2)
+  CheckNum(Logic.F(cEv, "value"), 10, "IF string equality false")
+  cVals2["Genre"] = "fiction"
+  cEv = Logic.EvalFormula("IF(Genre<>\"Fiction\", 1, 2)", aFields, cVals2)
+  CheckNum(Logic.F(cEv, "value"), 2, "string comparison case-insensitive")
+  cEv = Logic.EvalFormula("IF(Genre=\"Fiction\", \"yes\", \"no\")", aFields, cVals2)
+  CheckStr(Logic.S(cEv, "value"), "yes", "formula can return text")
+  CheckStr(Logic.CheckFormulaSyntax("Price * (Copies +"), "Expected a number, field name or '(' in formula but found 'end of formula'.",
+           "syntax check message")
+  ' cycle detection: A = B+1, B = A+1
+  Dim iCyc As Integer = Logic.CreateFile("CycleTest")
+  c = MkField("A", "number")
+  c["formula"] = "B + 1"
+  Logic.AddField(iCyc, c)
+  c = MkField("B", "number")
+  c["formula"] = "A + 1"
+  Logic.AddField(iCyc, c)
+  Dim iCycRec As Integer = Logic.InsertRecord(iCyc, Rec([]))
+  cRec = Logic.GetRecord(iCyc, iCycRec)
+  Check(cRec.Exist("_errors"), "circular formula reported in _errors")
+  CheckStr(Logic.S(cRec, "A"), "", "circular field left empty")
+  CheckStr(Logic.DeleteFile(iCyc), "", "delete cycle file")
+  Check(Not Data.TableExists("f_" & Str(iCyc)), "deleted file table dropped")
+
+  ' --- search by example
+  Logic.InsertRecord(iBooks, Rec(
+    ["Title", "Dune Messiah", "Author", "Frank Herbert", "Genre", "Fiction",
+     "Pages", "256", "Price", "8.99", "Copies", "2", "Bought", "2021-06-01",
+     "Lent", "0"]))
+  Logic.InsertRecord(iBooks, Rec(
+    ["Title", "Sapiens", "Author", "Yuval Noah Harari", "Genre", "Nonfiction",
+     "Pages", "443", "Price", "18.50", "Copies", "1", "Bought", "2022-02-02",
+     "Lent", "1"]))
+  ' now 4 books: Dune 39.96, Atlas 25, Messiah 17.98, Sapiens 18.50
+  Dim aCrit As New Variant[]
+  aCrit.Add(Crit("Author", "=", "frank herbert"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 2, "search exact text case-insens")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Title", "~", "dune"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 2, "search contains")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Price", ">", "10"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 2, "search money > 10 (Atlas, Sapiens)")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Pages", ">=", "412"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 2, "search number >= 412 (Dune, Sapiens)")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Bought", "<", "2021-01-01"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 2, "search date < 2021 (Dune, Atlas)")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Total", ">", "20"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 2, "search calculated Total > 20")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Genre", "=", "Fiction"))
+  aCrit.Add(Crit("Lent", "=", "Yes"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 1, "search two criteria AND (Dune)")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Genre", "<>", "Fiction"))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 2, "search <> (Atlas, Sapiens)")
+  aCrit = New Variant[]
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 4, "empty criteria = all")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Title", "=", ""))
+  CheckNum(Logic.SearchRecords(iBooks, aCrit).Count, 4, "blank criterion ignored")
+  ' criteria text round-trip (saved search form)
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Genre", "=", "Fiction"))
+  aCrit.Add(Crit("Price", ">=", "8.99"))
+  Dim sCritText As String = Logic.CriteriaToText(aCrit)
+  CheckStr(sCritText, "Genre=Fiction\nPrice>=8.99", "criteria to text")
+  Dim aParsed As Variant[] = Logic.ParseCriteriaText(sCritText)
+  CheckNum(aParsed.Count, 2, "criteria text parsed")
+  CheckStr(Logic.S(aParsed[1], "op"), ">=", "criteria op >=")
+  CheckNum(Logic.SearchRecords(iBooks, aParsed).Count, 2, "parsed criteria search")
+  ' saved search CRUD
+  Dim iSearch As Integer = Logic.SaveSearch(iBooks, "Fiction 8.99+", aCrit)
+  Check(iSearch > 0, "save search")
+  CheckNum(Logic.ListSearches(iBooks).Count, 1, "list saved searches")
+  CheckStr(Logic.DeleteSearch(iSearch), "", "delete saved search")
+  CheckNum(Logic.ListSearches(iBooks).Count, 0, "saved search gone")
+
+  ' --- report: group by Genre, totals Total
+  ' Fiction: Dune 39.96 + Messiah 17.98 = 57.94
+  ' Nonfiction: Sapiens 18.50 ; Reference: Atlas 25.00
+  ' Grand: 57.94 + 18.50 + 25.00 = 101.44
+  Dim cDef As New Collection
+  cDef["title"] = "Books by Genre"
+  cDef["fields"] = ["Title", "Genre", "Copies", "Total"]
+  cDef["group"] = "Genre"
+  cDef["sort"] = "Title"
+  cDef["desc"] = 0
+  cDef["totals"] = ["Total"]
+  Dim cRep As Collection = Logic.BuildReport(iBooks, cDef)
+  CheckNum(Logic.IV(cRep, "count"), 4, "report count")
+  Dim cGrand As Collection = cRep["grandTotals"]
+  CheckNum(Logic.F(cGrand, "Total"), 101.44, "report grand total 101.44")
+  Dim cSubs As Collection = cRep["subtotals"]
+  CheckNum(Logic.F(cSubs["Fiction"], "Total"), 57.94, "subtotal Fiction 57.94")
+  CheckNum(Logic.F(cSubs["Nonfiction"], "Total"), 18.50, "subtotal Nonfiction 18.50")
+  CheckNum(Logic.F(cSubs["Reference"], "Total"), 25.00, "subtotal Reference 25.00")
+  Dim aLines As String[] = cRep["lines"]
+  Dim sAll As String = aLines.Join("\n")
+  Check(InStr(sAll, "Books by Genre") > 0, "report title line")
+  Check(InStr(sAll, "Genre: Fiction") > 0, "report group header")
+  Check(InStr(sAll, "Subtotal: Fiction") > 0, "report subtotal line")
+  Check(InStr(sAll, "GRAND TOTAL") > 0, "report grand total line")
+  Check(InStr(sAll, "$101.44") > 0, "report grand total formatted")
+  Check(InStr(sAll, "Records: 4") > 0, "report record count line")
+  Dim aRows As Variant[] = cRep["rows"]
+  ' header + 4 data + 3 subtotals + 1 grand = 9
+  CheckNum(aRows.Count, 9, "report structured rows")
+  Dim aLast As String[] = aRows[aRows.Count - 1]
+  CheckStr(aLast[0], "GRAND TOTAL", "last row is grand total")
+  CheckStr(aLast[3], "$101.44", "grand total cell")
+  ' report def text round-trip + saved report CRUD
+  Dim sDef As String = Logic.SerializeReportDef(cDef)
+  Dim cDef2 As Collection = Logic.ParseReportDef(sDef)
+  CheckStr(Logic.S(cDef2, "title"), "Books by Genre", "report def title round-trip")
+  CheckStr(Logic.S(cDef2, "group"), "Genre", "report def group round-trip")
+  Dim aF2 As String[] = cDef2["fields"]
+  CheckStr(aF2.Join(","), "Title,Genre,Copies,Total", "report def fields round-trip")
+  Dim iRep As Integer = Logic.SaveReport(iBooks, "Books by Genre", cDef)
+  Check(iRep > 0, "save report")
+  CheckNum(Logic.ListReports(iBooks).Count, 1, "list saved reports")
+  CheckStr(Logic.DeleteReport(iRep), "", "delete saved report")
+
+  ' --- field rename / delete / auto-layout
+  Dim cAuthor As Collection = Logic.FieldByName(Logic.ListFields(iBooks), "Author")
+  Dim cDef3 As Collection = Logic.GetField(Logic.IV(cAuthor, "id"))
+  cDef3["name"] = "Writer"
+  CheckStr(Logic.UpdateField(Logic.IV(cAuthor, "id"), cDef3), "", "rename stored field")
+  aCols = Data.TableColumns("f_" & Str(iBooks))
+  Check(aCols.Find("Writer") >= 0 And aCols.Find("Author") < 0, "column renamed")
+  cRec = Logic.GetRecord(iBooks, iDune)
+  CheckStr(Logic.S(cRec, "Writer"), "Frank Herbert", "data survives rename")
+  cDef3["name"] = "Author"
+  CheckStr(Logic.UpdateField(Logic.IV(cAuthor, "id"), cDef3), "", "rename back")
+  CheckStr(Logic.AutoLayout(iBooks), "", "auto-layout")
+  Dim aLaid As Variant[] = Logic.ListFields(iBooks)
+  CheckNum(Logic.IV(aLaid[0], "pos_x"), 0, "auto-layout x")
+  CheckNum(Logic.IV(aLaid[1], "pos_y"), 1, "auto-layout second field y=1")
+  Dim cNotes As Collection = Logic.FieldByName(aLaid, "Notes")
+  CheckStr(Logic.DeleteField(Logic.IV(cNotes, "id")), "", "delete field")
+  CheckNum(Logic.ListFields(iBooks).Count, 10, "field deleted from metadata")
+  cRec = Logic.GetRecord(iBooks, iDune)
+  CheckStr(Logic.S(cRec, "Title"), "Dune", "records still read after field delete (orphan column ignored)")
+
+  ' --- CSV round-trip with quotes/commas/newlines
+  Dim iCsv As Integer = Logic.CreateFile("CsvTest")
+  Logic.AddField(iCsv, MkField("Name", "text"))
+  Logic.AddField(iCsv, MkField("Amount", "money"))
+  Logic.AddField(iCsv, MkField("Flag", "yesno"))
+  c = MkField("Double", "money")
+  c["formula"] = "Amount * 2"
+  Logic.AddField(iCsv, c)
+  Logic.InsertRecord(iCsv, Rec(["Name", "Smith, John & Co", "Amount", "12.50", "Flag", "1"]))
+  Logic.InsertRecord(iCsv, Rec(["Name", "Say \"hi\" now", "Amount", "3", "Flag", "0"]))
+  Logic.InsertRecord(iCsv, Rec(["Name", "Line1\nLine2", "Amount", "7.25", "Flag", "1"]))
+  Dim sCsv As String = Logic.ExportCsv(iCsv)
+  Check(InStr(sCsv, "Name,Amount,Flag,Double") = 1, "csv header includes calculated")
+  Check(InStr(sCsv, "\"Smith, John & Co\",12.50,Yes,25.00") > 0, "csv quoted comma field")
+  Check(InStr(sCsv, "\"Say \"\"hi\"\" now\",3.00,No,6.00") > 0, "csv doubled quotes")
+  ' import into a fresh file with same fields
+  Dim iCsv2 As Integer = Logic.CreateFile("CsvTest2")
+  Logic.AddField(iCsv2, MkField("Name", "text"))
+  Logic.AddField(iCsv2, MkField("Amount", "money"))
+  Logic.AddField(iCsv2, MkField("Flag", "yesno"))
+  c = MkField("Double", "money")
+  c["formula"] = "Amount * 2"
+  Logic.AddField(iCsv2, c)
+  Dim cImp As Collection = Logic.ImportCsv(iCsv2, sCsv)
+  CheckNum(Logic.IV(cImp, "imported"), 3, "csv import count")
+  CheckNum(Logic.IV(cImp, "skipped"), 0, "csv import skipped none")
+  Dim aImp As Variant[] = Logic.ListRecords(iCsv2, "Name", False)
+  ' sorted by Name: Line1..., Say..., Smith...
+  CheckStr(Logic.S(aImp[0], "Name"), "Line1\nLine2", "csv newline in quoted field round-trip")
+  CheckStr(Logic.S(aImp[1], "Name"), "Say \"hi\" now", "csv quotes round-trip")
+  CheckStr(Logic.S(aImp[2], "Name"), "Smith, John & Co", "csv comma round-trip")
+  CheckNum(Val(Logic.S(aImp[2], "Double")), 25.00, "calculated after import")
+  CheckStr(Logic.S(aImp[2], "Flag"), "1", "yesno Yes re-imported")
+  ' import with a bad row: skipped + reported, good row imported
+  Dim sBad As String = "Name,Amount\nGood,5\nBad,notanumber\n"
+  cImp = Logic.ImportCsv(iCsv2, sBad)
+  CheckNum(Logic.IV(cImp, "imported"), 1, "csv bad-row import count")
+  CheckNum(Logic.IV(cImp, "skipped"), 1, "csv bad-row skipped count")
+  Dim aErrs As String[] = cImp["errors"]
+  Check(aErrs.Count = 1 And InStr(aErrs[0], "Row 3") > 0, "csv error names row")
+  ' header mapping case-insensitive + unknown column ignored
+  cImp = Logic.ImportCsv(iCsv2, "name,AMOUNT,Whatever\nCase Test,9.99,x\n")
+  CheckNum(Logic.IV(cImp, "imported"), 1, "csv header case-insens, unknown ignored")
+  CheckStr(Logic.DeleteFile(iCsv), "", "delete csv file")
+  CheckStr(Logic.DeleteFile(iCsv2), "", "delete csv file 2")
+
+  ' --- backup
+  Dim sBackup As String = Data.BackupDb()
+  Check(Exist(sBackup), "backup file written: " & sBackup)
+  Check(InStr(sBackup, "infofile-backup-") > 0, "backup name per spec")
+  If Exist(sBackup) Then Kill sBackup
+
+  Data.CloseDb()
+
+  ' --- demo seed in its own db
+  Dim sDemo As String = "/tmp/infofile-demo-test.db"
+  If Exist(sDemo) Then Kill sDemo
+  CheckStr(Data.OpenDb(sDemo), "", "open demo db")
+  CheckStr(Logic.SeedDemo(), "", "seed demo")
+  Check(Logic.SeedDemo() <> "", "second seed refused")
+  Dim cInv As Collection = Logic.FileByName("Inventory")
+  Dim cCon As Collection = Logic.FileByName("Contacts")
+  Check(cInv <> Null And cCon <> Null, "demo files Inventory + Contacts")
+  Dim iInv As Integer = Logic.IV(cInv, "id")
+  Dim iCon As Integer = Logic.IV(cCon, "id")
+  CheckNum(Logic.RecordCount(iInv), 8, "demo inventory 8 records")
+  CheckNum(Logic.RecordCount(iCon), 6, "demo contacts 6 records")
+  ' hand-computed: values 340, 499.75, 414, 735, 779.94, 128.25, 523.80, 596
+  ' grand total 4016.74; Hardware 1253.75; Software 1514.94;
+  ' Supplies 652.05; Furniture 596
+  Dim aInv As Variant[] = Logic.ListRecords(iInv)
+  Dim fSum As Float = 0
+  Dim cR As Collection
+  For Each cR In aInv
+    fSum += Val(Logic.S(cR, "Value"))
+  Next
+  CheckNum(fSum, 4016.74, "demo inventory value grand total")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Category", "=", "Hardware"))
+  CheckNum(Logic.SearchRecords(iInv, aCrit).Count, 3, "demo hardware items")
+  ' one item below reorder: Copy Paper Qty 3 < Reorder 6
+  Dim iLow As Integer = 0
+  For Each cR In aInv
+    If Val(Logic.S(cR, "Qty")) < Val(Logic.S(cR, "Reorder")) Then iLow += 1
+  Next
+  CheckNum(iLow, 1, "exactly one demo item below reorder")
+  CheckNum(Logic.ListSearches(iInv).Count, 1, "demo saved search")
+  Dim aReps As Variant[] = Logic.ListReports(iInv)
+  CheckNum(aReps.Count, 1, "demo saved report")
+  Dim cDemoDef As Collection = Logic.ParseReportDef(Logic.S(aReps[0], "definition"))
+  Dim cDemoRep As Collection = Logic.BuildReport(iInv, cDemoDef)
+  CheckNum(Logic.F(cDemoRep["grandTotals"], "Value"), 4016.74, "demo report grand total")
+  CheckNum(Logic.F(cDemoRep["subtotals"]["Hardware"], "Value"), 1253.75, "demo subtotal Hardware")
+  CheckNum(Logic.F(cDemoRep["subtotals"]["Software"], "Value"), 1514.94, "demo subtotal Software")
+  CheckNum(Logic.F(cDemoRep["subtotals"]["Supplies"], "Value"), 652.05, "demo subtotal Supplies")
+  CheckNum(Logic.F(cDemoRep["subtotals"]["Furniture"], "Value"), 596.00, "demo subtotal Furniture")
+  ' contacts: 4 customers, 3 in Charleston
+  aCrit = New Variant[]
+  aCrit.Add(Crit("Customer", "=", "Yes"))
+  CheckNum(Logic.SearchRecords(iCon, aCrit).Count, 4, "demo customers")
+  aCrit = New Variant[]
+  aCrit.Add(Crit("City", "=", "Charleston"))
+  CheckNum(Logic.SearchRecords(iCon, aCrit).Count, 3, "demo Charleston contacts")
+  Data.CloseDb()
+
+  ' --- reopen persistence
+  CheckStr(Data.OpenDb(sDemo), "", "reopen demo db")
+  CheckNum(Logic.ListFiles().Count, 2, "files persist after reopen")
+  Data.CloseDb()
+
+  ' --- templates: instantiate EACH of the 15, add a record, search,
+  '     build its saved report(s) and check totals where applicable
+  Dim sTplDb As String = "/tmp/infofile-templates-test.db"
+  If Exist(sTplDb) Then Kill sTplDb
+  CheckStr(Data.OpenDb(sTplDb), "", "open template test db")
+  Dim aTpls As Variant[] = Logic.ListTemplates()
+  CheckNum(aTpls.Count, 15, "15 templates")
+  Dim sTplNames As String = ""
+  Dim cTpl As Collection
+  For Each cTpl In aTpls
+    If sTplNames <> "" Then sTplNames &= ";"
+    sTplNames &= Logic.S(cTpl, "name")
+  Next
+  Print "Templates: " & sTplNames
+  For Each cTpl In aTpls
+    Dim sTpl As String = Logic.S(cTpl, "name")
+    Dim iTplFile As Integer = Logic.CreateFileFromTemplate(sTpl)
+    Check(iTplFile > 0, "template creates file: " & sTpl & " " & Logic.LastError)
+    If iTplFile > 0 Then
+      CheckNum(Logic.RecordCount(iTplFile), 2, sTpl & ": 2 sample records")
+      Dim aTplFields As Variant[] = Logic.ListFields(iTplFile)
+      Dim sFirst As String = Logic.S(aTplFields[0], "name")
+      ' add a record (first field is the required one in every template)
+      Dim cNew As New Collection
+      cNew[sFirst] = "Test record ZZ"
+      Check(Logic.InsertRecord(iTplFile, cNew) > 0,
+            sTpl & ": add record " & Logic.LastError)
+      ' search: samples contain "Sample", test record exact
+      Dim aCrit2 As New Variant[]
+      aCrit2.Add(Crit(sFirst, "~", "Sample"))
+      CheckNum(Logic.SearchRecords(iTplFile, aCrit2).Count, 2,
+               sTpl & ": search samples")
+      aCrit2 = New Variant[]
+      aCrit2.Add(Crit(sFirst, "=", "Test record ZZ"))
+      CheckNum(Logic.SearchRecords(iTplFile, aCrit2).Count, 1,
+               sTpl & ": search added record")
+      ' saved report(s): build, count 3, totals = sum over records
+      Dim aTplReps As Variant[] = Logic.ListReports(iTplFile)
+      Check(aTplReps.Count >= 1, sTpl & ": has saved report")
+      Dim cRepRow As Collection
+      For Each cRepRow In aTplReps
+        Dim cRDef As Collection = Logic.ParseReportDef(Logic.S(cRepRow, "definition"))
+        Dim cBuilt As Collection = Logic.BuildReport(iTplFile, cRDef)
+        CheckNum(Logic.IV(cBuilt, "count"), 3,
+                 sTpl & " report '" & Logic.S(cRepRow, "name") & "' count")
+        Dim aTot As String[] = cRDef["totals"]
+        Dim sTotField As String
+        For Each sTotField In aTot
+          Dim fExpect As Float = 0
+          Dim cAnyRec As Collection
+          For Each cAnyRec In Logic.ListRecords(iTplFile)
+            fExpect += Logic.ParseNumberVal(Logic.GetCI(cAnyRec, sTotField))
+          Next
+          CheckNum(Logic.F(cBuilt["grandTotals"], sTotField), fExpect,
+                   sTpl & " report total " & sTotField)
+        Next
+      Next
+    Endif
+  Next
+  ' hand-computed template totals (samples only, before test records
+  ' above added empty ones - totals unchanged since test record has
+  ' no amounts): Memberships YearlyCost 15.99*12 + 89 = 280.88;
+  ' Inventory Value 14*9.99 + 3*64.99 = 139.86 + 194.97 = 334.83;
+  ' Home Inventory TotalValue 1*1099 + 6*150 = 1999;
+  ' Home Appliances ReplaceValue 1499 + 5500 = 6999
+  Dim cMem As Collection = Logic.FileByName("Memberships & Subscriptions")
+  Dim aMem As Variant[] = Logic.ListRecords(Logic.IV(cMem, "id"), "Name", False)
+  CheckNum(Logic.ParseNumberVal(Logic.S(aMem[0], "YearlyCost")), 89,
+           "YearlyCost yearly period (auto club, sorted first)")
+  CheckNum(Logic.ParseNumberVal(Logic.S(aMem[1], "YearlyCost")), 191.88,
+           "YearlyCost monthly x12 (streaming)")
+  Dim cMemRep As Collection = Logic.BuildReport(Logic.IV(cMem, "id"),
+    Logic.ParseReportDef(Logic.S(Logic.ListReports(Logic.IV(cMem, "id"))[0], "definition")))
+  CheckNum(Logic.F(cMemRep["grandTotals"], "YearlyCost"), 280.88,
+           "Memberships yearly total 280.88")
+  Dim cInvTpl As Collection = Logic.FileByName("Inventory / Stock")
+  Dim cInvRep As Collection = Logic.BuildReport(Logic.IV(cInvTpl, "id"),
+    Logic.ParseReportDef(Logic.S(Logic.ListReports(Logic.IV(cInvTpl, "id"))[0], "definition")))
+  CheckNum(Logic.F(cInvRep["grandTotals"], "Value"), 334.83,
+           "Inventory template value total 334.83")
+  Dim cHomeInv As Collection = Logic.FileByName("Home Inventory for Insurance")
+  Dim cHomeRep As Collection = Logic.BuildReport(Logic.IV(cHomeInv, "id"),
+    Logic.ParseReportDef(Logic.S(Logic.ListReports(Logic.IV(cHomeInv, "id"))[0], "definition")))
+  CheckNum(Logic.F(cHomeRep["grandTotals"], "TotalValue"), 1999,
+           "Home inventory total value 1999")
+  Dim cAppl As Collection = Logic.FileByName("Home Appliances")
+  Dim cApplRep As Collection = Logic.BuildReport(Logic.IV(cAppl, "id"),
+    Logic.ParseReportDef(Logic.S(Logic.ListReports(Logic.IV(cAppl, "id"))[0], "definition")))
+  CheckNum(Logic.F(cApplRep["grandTotals"], "ReplaceValue"), 6999,
+           "Appliances replacement total 6999")
+  CheckNum(Logic.ListReports(Logic.IV(cAppl, "id")).Count, 2,
+           "Appliances has 2 saved reports")
+  ' template with a custom file name + duplicate name refused
+  Check(Logic.CreateFileFromTemplate("Books", "My Books") > 0,
+        "template with custom name")
+  Check(Logic.CreateFileFromTemplate("Books", "My Books") < 0,
+        "template duplicate file name refused")
+  Check(Logic.CreateFileFromTemplate("No Such Template") < 0,
+        "unknown template refused")
+  Data.CloseDb()
+
+  Print "InfoFile tests: " & iPass & " passed, " & iFail & " failed"
+  If iFail > 0 Then Error.Raise(Str(iFail) & " test(s) failed")
+End

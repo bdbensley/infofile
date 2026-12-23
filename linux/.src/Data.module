@@ -1,0 +1,203 @@
+' Gambas module file
+' InfoFile — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under MIT and Apache-2.0; see LICENSE-MIT and
+' LICENSE-APACHE.
+' Data.module - InfoFile data layer. GUI-free (no gb.gui references), so
+' the headless tests in tests/ can exercise it directly.
+'
+' One SQLite data file, shared schema with the Windows (VB.NET) version:
+' the same infofile.db opens in both programs. See infofile-SPEC.md.
+'   _infofile(key, value)            app='InfoFile', schema='1'
+'   _files(id, name, table_name, created)
+'   _fields(id, file_id, name, label, type, pos_x, pos_y, width,
+'           required, default_value, validation, formula, indexed, seq)
+'   _searches(id, file_id, name, criteria)
+'   _reports(id, file_id, name, definition)
+'   f_<fileid>(id, <stored fields...>)   one data table per file
+' Dates are ISO text (YYYY-MM-DD), number/money are REAL dollars/units,
+' yesno is INTEGER 0/1. PRAGMA foreign_keys=ON, PRAGMA user_version=1.
+'
+' Rows are returned as Variant[] of Collection (field name -> value),
+' so callers never depend on gb.db Result objects. SQL values are
+' quoted by Q()/N()/I() below (single quotes doubled); identifiers
+' (table/column names) are validated in Logic and quoted with QI().
+
+Private hConn As Connection
+Public DbPath As String = ""
+
+' ------------------------------------------------------------------ open
+' Open (creating if needed) the SQLite file at sPath and create the
+' schema if missing. Returns "" on success or an error message.
+Public Function OpenDb(sPath As String) As String
+  Dim sDir As String, sName As String, iPos As Integer
+  Try CloseDb()
+  ' gb.db's sqlite3 driver mishandles relative Host paths; absolutize.
+  If Left(sPath, 1) <> "/" Then
+    If Exist(Application.Path &/ sPath) Then
+      sPath = Application.Path &/ sPath
+    Else
+      sPath = Env["PWD"] &/ sPath
+    Endif
+  Endif
+  iPos = RInStr(sPath, "/")
+  If iPos > 0 Then
+    sDir = Left(sPath, iPos - 1)
+    sName = Mid(sPath, iPos + 1)
+  Else
+    sDir = "."
+    sName = sPath
+  Endif
+  If Not Exist(sDir) Then
+    Try Mkdir sDir
+    If Error Then Return "Cannot create folder " & sDir & ": " & Error.Text
+  Endif
+  hConn = New Connection
+  hConn.Type = "sqlite3"
+  hConn.Host = sDir
+  ' gb.db's sqlite3 driver will not open a file that does not exist yet;
+  ' Databases.Add creates it (verified against gambas3 3.19). But Add
+  ' rejects names with dashes ("Bad database name: infofile-demo.db"),
+  ' so a new file is created under a safe temporary name and renamed.
+  ' Opening an existing dashed name works fine.
+  If Not Exist(sPath) Then
+    Try hConn.Open()
+    If Error Then Return "Cannot open database folder " & sDir & ": " & Error.Text
+    Dim sTmp As String = "infofile_new_tmp.db"
+    If hConn.Databases.Exist(sTmp) Then hConn.Databases.Remove(sTmp)
+    hConn.Databases.Add(sTmp)
+    hConn.Close()
+    Move sDir &/ sTmp To sPath
+  Endif
+  hConn.Name = sName
+  Try hConn.Open()
+  If Error Then Return "Cannot open database " & sPath & ": " & Error.Text
+  DbPath = sPath
+  Exec("PRAGMA foreign_keys=ON")
+  CreateSchema()
+  Exec("PRAGMA user_version=1")
+  Return ""
+Catch
+  Return "Cannot open database " & sPath & ": " & Error.Text
+End
+
+Public Sub CloseDb()
+  If hConn Then
+    Try hConn.Close()
+    hConn = Null
+  Endif
+  DbPath = ""
+End
+
+Public Function IsOpen() As Boolean
+  Return hConn <> Null
+End
+
+' ---------------------------------------------------------------- schema
+Public Sub CreateSchema()
+  Exec("CREATE TABLE IF NOT EXISTS _infofile (key TEXT PRIMARY KEY, value TEXT)")
+  Exec("CREATE TABLE IF NOT EXISTS _files (id INTEGER PRIMARY KEY, name TEXT NOT NULL, table_name TEXT NOT NULL, created TEXT)")
+  Exec("CREATE TABLE IF NOT EXISTS _fields (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL REFERENCES _files(id) ON DELETE CASCADE, name TEXT NOT NULL, label TEXT, type TEXT NOT NULL, pos_x INTEGER DEFAULT 0, pos_y INTEGER DEFAULT 0, width INTEGER DEFAULT 24, required INTEGER DEFAULT 0, default_value TEXT, validation TEXT, formula TEXT, indexed INTEGER DEFAULT 0, seq INTEGER DEFAULT 0)")
+  Exec("CREATE TABLE IF NOT EXISTS _searches (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, name TEXT NOT NULL, criteria TEXT)")
+  Exec("CREATE TABLE IF NOT EXISTS _reports (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, name TEXT NOT NULL, definition TEXT)")
+  Exec("INSERT OR IGNORE INTO _infofile (key, value) VALUES ('app', 'InfoFile')")
+  Exec("INSERT OR IGNORE INTO _infofile (key, value) VALUES ('schema', '1')")
+End
+
+Public Function GetMeta(sKey As String, Optional sDefault As String = "") As String
+  Dim v As Variant = Scalar("SELECT value FROM _infofile WHERE key=" & Q(sKey))
+  If IsNull(v) Then Return sDefault
+  Return CStr(v)
+End
+
+' ------------------------------------------------------------- SQL utils
+' Quote a text value for SQL.
+Public Function Q(s As String) As String
+  Return "'" & Replace(s, "'", "''") & "'"
+End
+
+' Quote an identifier (table/column name) for SQL.
+Public Function QI(s As String) As String
+  Return "\"" & Replace(s, "\"", "\"\"") & "\""
+End
+
+' Number literal, locale-independent.
+Public Function N(f As Float) As String
+  Return Replace(Format(f, "0.000000"), ",", ".")
+End
+
+Public Function I(i As Integer) As String
+  Return Str(i)
+End
+
+Public Sub Exec(sSql As String)
+  hConn.Exec(sSql)
+End
+
+' Run a SELECT, return Variant[] of Collection.
+Public Function Rows(sSql As String) As Variant[]
+  Dim r As Result = hConn.Exec(sSql)
+  Dim aOut As New Variant[]
+  Dim i As Integer
+  If r.Count = 0 Then Return aOut
+  r.MoveFirst()
+  While r.Available
+    Dim c As New Collection
+    For i = 0 To r.Fields.Count - 1
+      ' gb.db reports plain columns as "table.field" in some queries;
+      ' store them under the bare field name.
+      Dim sField As String = r.Fields[i].Name
+      Dim iDot As Integer = RInStr(sField, ".")
+      If iDot > 0 Then sField = Mid(sField, iDot + 1)
+      c[sField] = r[r.Fields[i].Name]
+    Next
+    aOut.Add(c)
+    r.MoveNext()
+  Wend
+  Return aOut
+End
+
+Public Function OneRow(sSql As String) As Collection
+  Dim a As Variant[] = Rows(sSql)
+  If a.Count = 0 Then Return Null
+  Return a[0]
+End
+
+Public Function Scalar(sSql As String) As Variant
+  Dim r As Result = hConn.Exec(sSql)
+  If r.Count = 0 Then Return Null
+  Dim v As Variant = r[r.Fields[0].Name]
+  Return v
+End
+
+Public Function LastId() As Integer
+  Return CInt(Val(CStr(Scalar("SELECT last_insert_rowid()"))))
+End
+
+' Column names of a table (for orphan-column tolerance).
+Public Function TableColumns(sTable As String) As String[]
+  Dim a As Variant[] = Rows("PRAGMA table_info(" & QI(sTable) & ")")
+  Dim aOut As New String[]
+  Dim c As Collection
+  For Each c In a
+    aOut.Add(CStr(c["name"]))
+  Next
+  Return aOut
+End
+
+Public Function TableExists(sTable As String) As Boolean
+  Dim v As Variant = Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=" & Q(sTable))
+  Return Val(CStr(v)) > 0
+End
+
+' Backup: dated copy beside the database file, via VACUUM INTO so the
+' copy is consistent even while the database is open. The name is
+' infofile-backup-YYYYMMDD-HHMMSS.db per the shared spec.
+' Returns the backup path; raises on failure.
+Public Function BackupDb() As String
+  Dim sStamp As String = Format(Now, "yyyymmdd-hhnnss")
+  Dim iPos As Integer = RInStr(DbPath, "/")
+  Dim sDir As String = If(iPos > 0, Left(DbPath, iPos - 1), ".")
+  Dim sDest As String = sDir &/ "infofile-backup-" & sStamp & ".db"
+  Exec("VACUUM INTO " & Q(sDest))
+  Return sDest
+End

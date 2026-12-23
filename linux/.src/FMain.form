@@ -1,0 +1,577 @@
+# Gambas Form File 3.0
+
+{ Form Form
+  MoveScaled(0,0,212,140)
+  Text = ("InfoFile")
+  Arrangement = Arrange.Vertical
+  Spacing = True
+  Padding = 4
+  { mnuFile Menu
+    Text = ("&File")
+    { mnuNewTemplate Menu
+      Text = ("New file from &template...")
+    }
+    { mnuOpenDb Menu
+      Text = ("&Open another database...")
+    }
+    { mnuBackup Menu
+      Text = ("&Back up database now")
+    }
+    { mnuSep1 Menu
+      Text = ("-")
+    }
+    { mnuImportCsv Menu
+      Text = ("&Import CSV into this file...")
+    }
+    { mnuExportCsv Menu
+      Text = ("&Export this file to CSV...")
+    }
+    { mnuSep2 Menu
+      Text = ("-")
+    }
+    { mnuExit Menu
+      Text = ("E&xit")
+      Shortcut = "Ctrl+Q"
+    }
+  }
+  { mnuHelp Menu
+    Text = ("&Help")
+    { mnuAbout Menu
+      Text = ("&About InfoFile")
+    }
+  }
+  { hbxMain HBox
+    MoveScaled(0,0,204,124)
+    Expand = True
+    Spacing = True
+    { vbxFiles VBox
+      MoveScaled(0,0,36,118)
+      Spacing = True
+      Padding = 4
+      { lblFiles Label
+        MoveScaled(0,0,20,5)
+        Text = ("Files:")
+      }
+      { lstFiles ListBox
+        MoveScaled(0,0,34,80)
+        Expand = True
+      }
+      { btnNewFile Button
+        MoveScaled(0,0,24,6)
+        Text = ("New file...")
+      }
+      { btnNewTemplate Button
+        MoveScaled(0,0,30,6)
+        Text = ("New from template...")
+      }
+      { btnDeleteFile Button
+        MoveScaled(0,0,24,6)
+        Text = ("Delete file")
+      }
+    }
+  { tabs TabStrip
+    MoveScaled(0,0,170,118)
+    Expand = True
+    Arrangement = Arrange.Fill
+    Count = 4
+    Index = 0
+    Text = ("Records")
+    { tabRecords VBox
+      MoveScaled(0,0,170,100)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { hbxSort HBox
+        MoveScaled(0,0,160,6)
+        Spacing = True
+        { lblSort Label
+          MoveScaled(0,0,10,5)
+          Text = ("Sort by:")
+        }
+        { cmbSort ComboBox
+          MoveScaled(0,0,26,5)
+          ReadOnly = True
+        }
+        { chkDesc CheckBox
+          MoveScaled(0,0,18,5)
+          Text = ("Descending")
+        }
+        { chkBrowse CheckBox
+          MoveScaled(0,0,18,5)
+          Text = ("Browse list")
+        }
+        { panRecSpacer Panel
+          MoveScaled(0,0,10,6)
+          Expand = True
+        }
+        { lblRecHint Label
+          MoveScaled(0,0,52,5)
+          Text = ("Search results become the current record set.")
+        }
+      }
+      { splRecords VSplit
+        MoveScaled(0,0,160,80)
+        Expand = True
+        { scrCard ScrollView
+          MoveScaled(0,0,160,52)
+          Expand = True
+          Border = Border.Sunken
+          { panCard Panel
+            MoveScaled(0,0,160,50)
+          }
+        }
+        { tvBrowse TableView
+          MoveScaled(0,0,160,28)
+          Header = True
+        }
+      }
+      { hbxNav HBox
+        MoveScaled(0,0,160,6)
+        Spacing = True
+        { btnFirst Button
+          MoveScaled(0,0,14,6)
+          Text = ("|< First")
+        }
+        { btnPrev Button
+          MoveScaled(0,0,14,6)
+          Text = ("< Prev")
+        }
+        { lblRecPos Label
+          MoveScaled(0,0,24,5)
+          Text = ("Record 0 of 0")
+        }
+        { btnNext Button
+          MoveScaled(0,0,14,6)
+          Text = ("Next >")
+        }
+        { btnLast Button
+          MoveScaled(0,0,14,6)
+          Text = ("Last >|")
+        }
+        { panNavSpacer Panel
+          MoveScaled(0,0,10,6)
+          Expand = True
+        }
+        { btnNewRec Button
+          MoveScaled(0,0,12,6)
+          Text = ("New")
+        }
+        { btnSaveRec Button
+          MoveScaled(0,0,12,6)
+          Text = ("Save")
+        }
+        { btnDupRec Button
+          MoveScaled(0,0,18,6)
+          Text = ("Duplicate")
+        }
+        { btnDeleteRec Button
+          MoveScaled(0,0,14,6)
+          Text = ("Delete")
+        }
+      }
+    }
+    Index = 1
+    Text = ("Design Form")
+    { tabDesign HBox
+      MoveScaled(0,0,170,100)
+      Expand = True
+      Spacing = True
+      { vbxFieldList VBox
+        MoveScaled(0,0,40,100)
+        Spacing = True
+        Padding = 4
+        { lblFields Label
+          MoveScaled(0,0,20,5)
+          Text = ("Fields:")
+        }
+        { lstFields ListBox
+          MoveScaled(0,0,38,60)
+          Expand = True
+        }
+        { btnAddField Button
+          MoveScaled(0,0,20,6)
+          Text = ("Add field")
+        }
+        { btnDeleteField Button
+          MoveScaled(0,0,20,6)
+          Text = ("Delete field")
+        }
+        { btnAutoLayout Button
+          MoveScaled(0,0,24,6)
+          Text = ("Auto-layout card")
+        }
+      }
+      { vbxProp VBox
+        MoveScaled(0,0,54,100)
+        Spacing = True
+        Padding = 4
+        { lblPropTitle Label
+          MoveScaled(0,0,30,5)
+          Text = ("Field properties:")
+        }
+        { hbxtxtFldLabel HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lbltxtFldLabel Label
+            MoveScaled(0,0,16,5)
+            Text = ("Label:")
+          }
+          { txtFldLabel TextBox
+            MoveScaled(0,0,34,5)
+          }
+        }
+        { hbxtxtFldName HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lbltxtFldName Label
+            MoveScaled(0,0,16,5)
+            Text = ("Name:")
+          }
+          { txtFldName TextBox
+            MoveScaled(0,0,34,5)
+          }
+        }
+        { hbxcmbFldType HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lblcmbFldType Label
+            MoveScaled(0,0,16,5)
+            Text = ("Type:")
+          }
+          { cmbFldType ComboBox
+            MoveScaled(0,0,24,5)
+            ReadOnly = True
+          }
+        }
+        { hbxspnX HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lblspnX Label
+            MoveScaled(0,0,16,5)
+            Text = ("Column (x):")
+          }
+          { spnX SpinBox
+            MoveScaled(0,0,14,5)
+          }
+        }
+        { hbxspnY HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lblspnY Label
+            MoveScaled(0,0,16,5)
+            Text = ("Row (y):")
+          }
+          { spnY SpinBox
+            MoveScaled(0,0,14,5)
+          }
+        }
+        { hbxspnWidth HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lblspnWidth Label
+            MoveScaled(0,0,16,5)
+            Text = ("Width:")
+          }
+          { spnWidth SpinBox
+            MoveScaled(0,0,14,5)
+          }
+        }
+        { chkRequired CheckBox
+          MoveScaled(0,0,20,5)
+          Text = ("Required")
+        }
+        { hbxtxtFldDefault HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lbltxtFldDefault Label
+            MoveScaled(0,0,16,5)
+            Text = ("Default:")
+          }
+          { txtFldDefault TextBox
+            MoveScaled(0,0,34,5)
+          }
+        }
+        { hbxtxtFldValidation HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lbltxtFldValidation Label
+            MoveScaled(0,0,16,5)
+            Text = ("Validation:")
+          }
+          { txtFldValidation TextBox
+            MoveScaled(0,0,34,5)
+          }
+        }
+        { hbxtxtFldFormula HBox
+          MoveScaled(0,0,52,6)
+          Spacing = True
+          { lbltxtFldFormula Label
+            MoveScaled(0,0,16,5)
+            Text = ("Formula:")
+          }
+          { txtFldFormula TextBox
+            MoveScaled(0,0,34,5)
+          }
+        }
+        { chkIndexed CheckBox
+          MoveScaled(0,0,34,5)
+          Text = ("Indexed (faster search)")
+        }
+        { btnSaveField Button
+          MoveScaled(0,0,20,6)
+          Text = ("Save field")
+        }
+        { txtDesignHint TextArea
+          MoveScaled(0,0,52,26)
+          ReadOnly = True
+        }
+      }
+      { vbxPreview VBox
+        MoveScaled(0,0,72,100)
+        Expand = True
+        Spacing = True
+        Padding = 4
+        { lblPreview Label
+          MoveScaled(0,0,24,5)
+          Text = ("Card preview:")
+        }
+        { scrPreview ScrollView
+          MoveScaled(0,0,70,80)
+          Expand = True
+          Border = Border.Sunken
+          { panPreview Panel
+            MoveScaled(0,0,70,78)
+          }
+        }
+      }
+    }
+    Index = 2
+    Text = ("Search")
+    { tabSearch HBox
+      MoveScaled(0,0,170,100)
+      Expand = True
+      Spacing = True
+      { vbxSearchCard VBox
+        MoveScaled(0,0,124,100)
+        Expand = True
+        Spacing = True
+        Padding = 4
+        { lblSearchHint Label
+          MoveScaled(0,0,80,5)
+          Text = ("Fill in what you are looking for (blank = anything), then Find:")
+        }
+        { scrSearch ScrollView
+          MoveScaled(0,0,120,76)
+          Expand = True
+          Border = Border.Sunken
+          { panSearch Panel
+            MoveScaled(0,0,120,74)
+          }
+        }
+        { hbxFind HBox
+          MoveScaled(0,0,120,6)
+          Spacing = True
+          { btnFind Button
+            MoveScaled(0,0,14,6)
+            Text = ("Find")
+          }
+          { btnClearSearch Button
+            MoveScaled(0,0,14,6)
+            Text = ("Clear")
+          }
+          { lblSearchCount Label
+            MoveScaled(0,0,50,5)
+            Text = ("")
+          }
+        }
+      }
+      { vbxSavedSearch VBox
+        MoveScaled(0,0,44,100)
+        Spacing = True
+        Padding = 4
+        { lblSavedSearches Label
+          MoveScaled(0,0,30,5)
+          Text = ("Saved searches:")
+        }
+        { lstSearches ListBox
+          MoveScaled(0,0,42,50)
+          Expand = True
+        }
+        { txtSearchName TextBox
+          MoveScaled(0,0,42,5)
+        }
+        { btnSaveSearch Button
+          MoveScaled(0,0,22,6)
+          Text = ("Save search")
+        }
+        { btnLoadSearch Button
+          MoveScaled(0,0,22,6)
+          Text = ("Load + Find")
+        }
+        { btnDeleteSearch Button
+          MoveScaled(0,0,22,6)
+          Text = ("Delete search")
+        }
+      }
+    }
+    Index = 3
+    Text = ("Reports")
+    { tabReports HBox
+      MoveScaled(0,0,170,100)
+      Expand = True
+      Spacing = True
+      { vbxRepFields VBox
+        MoveScaled(0,0,44,100)
+        Spacing = True
+        Padding = 4
+        { lblRepChosen Label
+          MoveScaled(0,0,36,5)
+          Text = ("Report fields (in order):")
+        }
+        { lstRepChosen ListBox
+          MoveScaled(0,0,42,30)
+          Expand = True
+        }
+        { hbxRepMove HBox
+          MoveScaled(0,0,42,6)
+          Spacing = True
+          { btnRepUp Button
+            MoveScaled(0,0,10,6)
+            Text = ("Up")
+          }
+          { btnRepDown Button
+            MoveScaled(0,0,12,6)
+            Text = ("Down")
+          }
+          { btnRepRemove Button
+            MoveScaled(0,0,16,6)
+            Text = ("Remove")
+          }
+        }
+        { lblRepAvail Label
+          MoveScaled(0,0,30,5)
+          Text = ("Available fields:")
+        }
+        { lstRepAvail ListBox
+          MoveScaled(0,0,42,30)
+          Expand = True
+        }
+        { btnRepAdd Button
+          MoveScaled(0,0,22,6)
+          Text = ("Add to report")
+        }
+      }
+      { vbxRepOpts VBox
+        MoveScaled(0,0,50,100)
+        Spacing = True
+        Padding = 4
+        { hbxtxtRepTitle HBox
+          MoveScaled(0,0,48,6)
+          Spacing = True
+          { lbltxtRepTitle Label
+            MoveScaled(0,0,16,5)
+            Text = ("Title:")
+          }
+          { txtRepTitle TextBox
+            MoveScaled(0,0,30,5)
+          }
+        }
+        { hbxcmbRepGroup HBox
+          MoveScaled(0,0,48,6)
+          Spacing = True
+          { lblcmbRepGroup Label
+            MoveScaled(0,0,16,5)
+            Text = ("Group by:")
+          }
+          { cmbRepGroup ComboBox
+            MoveScaled(0,0,28,5)
+            ReadOnly = True
+          }
+        }
+        { hbxcmbRepSort HBox
+          MoveScaled(0,0,48,6)
+          Spacing = True
+          { lblcmbRepSort Label
+            MoveScaled(0,0,16,5)
+            Text = ("Sort by:")
+          }
+          { cmbRepSort ComboBox
+            MoveScaled(0,0,28,5)
+            ReadOnly = True
+          }
+        }
+        { chkRepDesc CheckBox
+          MoveScaled(0,0,20,5)
+          Text = ("Descending")
+        }
+        { lblRepTotals Label
+          MoveScaled(0,0,36,5)
+          Text = ("Totals (subtotal + grand):")
+        }
+        { lstRepTotals ListBox
+          MoveScaled(0,0,42,24)
+          Expand = True
+        }
+        { hbxRepBtns HBox
+          MoveScaled(0,0,48,6)
+          Spacing = True
+          { btnRepPreview Button
+            MoveScaled(0,0,14,6)
+            Text = ("Preview")
+          }
+          { btnRepPrint Button
+            MoveScaled(0,0,14,6)
+            Text = ("Print...")
+          }
+          { btnRepCsv Button
+            MoveScaled(0,0,24,6)
+            Text = ("Export CSV...")
+          }
+        }
+      }
+      { vbxRepOut VBox
+        MoveScaled(0,0,80,100)
+        Expand = True
+        Spacing = True
+        Padding = 4
+        { txtRepPreview TextArea
+          MoveScaled(0,0,80,60)
+          Expand = True
+          ReadOnly = True
+          Font = Font["Monospace,9"]
+        }
+        { lblSavedReports Label
+          MoveScaled(0,0,30,5)
+          Text = ("Saved reports:")
+        }
+        { lstReports ListBox
+          MoveScaled(0,0,60,18)
+        }
+        { hbxRepSave HBox
+          MoveScaled(0,0,76,6)
+          Spacing = True
+          { txtReportName TextBox
+            MoveScaled(0,0,34,5)
+          }
+          { btnSaveReport Button
+            MoveScaled(0,0,12,6)
+            Text = ("Save")
+          }
+          { btnLoadReport Button
+            MoveScaled(0,0,12,6)
+            Text = ("Load")
+          }
+          { btnDeleteReport Button
+            MoveScaled(0,0,14,6)
+            Text = ("Delete")
+          }
+        }
+      }
+    }
+  }
+  }
+  { lblStatus Label
+    MoveScaled(0,0,204,5)
+    Text = ("InfoFile")
+  }
+}

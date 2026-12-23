@@ -1,0 +1,59 @@
+' Gambas class file
+' InfoFile — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under MIT and Apache-2.0; see LICENSE-MIT and
+' LICENSE-APACHE.
+' FTemplate - "New file from template" picker. Lists the 15 ready-made
+' templates from Logic.ListTemplates; on Create, FMain calls
+' Logic.CreateFileFromTemplate(TemplateName, FileName).
+
+Public TemplateName As String = ""
+Public FileName As String = ""
+Public Accepted As Boolean = False
+
+Private aTemplates As Variant[]
+
+Public Sub Form_Open()
+  aTemplates = Logic.ListTemplates()
+  lstTemplates.Clear()
+  Dim c As Collection
+  For Each c In aTemplates
+    lstTemplates.Add(Logic.S(c, "name"))
+  Next
+  If lstTemplates.Count > 0 Then
+    lstTemplates.Index = 0
+    ShowSelected()
+  Endif
+End
+
+Private Sub ShowSelected()
+  Dim i As Integer = lstTemplates.Index
+  If i < 0 Or i >= aTemplates.Count Then Return
+  Dim c As Collection = aTemplates[i]
+  txtTplDesc.Text = Logic.S(c, "description") &
+    "\n\nComes with a designed form, two sample records\n" &
+    "(delete them when ready) and ready-made report(s)."
+  txtTplName.Text = Logic.S(c, "name")
+End
+
+Public Sub lstTemplates_Click()
+  ShowSelected()
+End
+
+Public Sub lstTemplates_Activate()
+  btnTplCreate_Click()
+End
+
+Public Sub btnTplCreate_Click()
+  Dim i As Integer = lstTemplates.Index
+  If i < 0 Then Return
+  TemplateName = Logic.S(aTemplates[i], "name")
+  FileName = Trim(txtTplName.Text)
+  If FileName = "" Then FileName = TemplateName
+  Accepted = True
+  Me.Close()
+End
+
+Public Sub btnTplCancel_Click()
+  Accepted = False
+  Me.Close()
+End

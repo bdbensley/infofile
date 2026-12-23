@@ -1,0 +1,10 @@
+# Gambas Project File 3.0
+Title=InfoFile
+Startup=FMain
+Version=1.0.0
+Component=gb.gui
+Component=gb.form
+Component=gb.db
+Component=gb.db.sqlite3
+Description="InfoFile - design your own record cards (InfoStar power, PFS:File ease): files, fields, calculated fields, search by example, grouped reports"
+Authors="Brett Bensley and Mark Bensley"

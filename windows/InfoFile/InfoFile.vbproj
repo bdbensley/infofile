@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- InfoFile for Windows - Visual Basic .NET, WinForms.
+       Targets .NET Framework 4.8 so the same exe runs on
+       Windows 7 SP1, Windows 10 and Windows 11.
+       SDK-style project: opens in Visual Studio 2019/2022.
+       The ReferenceAssemblies package lets it also compile on
+       machines without the .NET Framework targeting pack.
+       SQLite comes from System.Data.SQLite.Core; its build targets
+       copy the native SQLite.Interop.dll into x86\ and x64\
+       subfolders beside the exe - keep those folders with the exe. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <!-- RootNamespace intentionally empty: source files declare Namespace InfoFile explicitly -->
+    <RootNamespace></RootNamespace>
+    <AssemblyName>InfoFile</AssemblyName>
+    <StartupObject>InfoFile.Program</StartupObject>
+    <LangVersion>latest</LangVersion>
+    <OptionStrict>On</OptionStrict>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionInfer>On</OptionInfer>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <Deterministic>True</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3">
+      <PrivateAssets>All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="app.config" />
+    <!-- Canonical template definitions; the same text is embedded
+         as a string constant in Templates.vb so the exe is
+         self-contained. Keep the two in sync. -->
+    <None Include="infofile-templates.txt" />
+  </ItemGroup>
+
+</Project>
