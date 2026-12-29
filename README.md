@@ -21,7 +21,7 @@ for Insurance, Service / Repair Log, Memberships & Subscriptions.
 
 Also: calculated fields with plain formulas (Qty × Price),
 validation, saved searches and reports, CSV import/export, dated
-backup, demo database, and a full 34-page instruction manual in the
+backup, demo database, and a full 37-page instruction manual in the
 classic style (`manual/infofile-manual.pdf`).
 
 ## Download
